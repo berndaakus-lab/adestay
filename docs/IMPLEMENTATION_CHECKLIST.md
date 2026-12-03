@@ -12,7 +12,7 @@
 | 1: Foundation & Security | **Complete; accepted by the product owner with open hosted items carried into Phase 2 (see "Open before Phase 1 sign-off")** | Approved to start 2026-10-26; accepted 2026-11-14 (product owner, in chat) |
 | 2: Tenant setup & Administration | **All 14 tasks built and tested locally; hosted acceptance pending** (see "Phase 2 acceptance criteria"). Not signed off | Product owner, in chat, 2026-11-14 |
 | 3: Public sites & Booking | **All 18 tasks built and reviewed locally; acceptance criterion 6 (page speed) met on 6 of 7 pages after per-hostel rendering (Home still about 3.1 s); hosted acceptance pending. Not signed off.** Started while Phase 2 hosted acceptance is still open. Decision defaults approved 2026-11-22 (see "Phase 3 decisions") | Product owner, in chat, 2026-11-22 ("Start Phase 3 now") |
-| 4: Student portal & Allocation | Not started | — |
+| 4: Student portal & Allocation | **Started 2026-12-03 while Phase 3 hosted sign-off is still open.** Plan and decision defaults approved 2026-12-03 (see "Phase 4 decisions") | Product owner, in chat, 2026-12-03 ("start phase 4") |
 | 5a: Invoices & manual payments | Not started (split approved 2026-10-26) | — |
 | 5b: Gateway integration | Not started (split approved 2026-10-26) | — |
 | 6: Notifications, Reports, Operations | Not started | — |
@@ -777,3 +777,43 @@ Build order: database (migrations + RLS + pgTAP) → server → UI. Phase 2 rema
 - `app.redact_for_audit` now masks `student_note` and drops `idempotency_key`.
 - `decision_reason` is readable by the student through their own row, so the review screen (task 17) must say so.
 - Hosted dev: applied 2026-11-22 (see "Last migration applied").
+
+## Phase 4: Student portal & Bed allocation (started 2026-12-03)
+
+Build order: database (migrations + RLS + pgTAP) → server → UI, one task at a time, stopping after each for "Continue to task N". Phases 2 and 3 remain not signed off; their open items above still apply. Acceptance criteria: IMPLEMENTATION_PLAN §2, Phase 4.
+
+### Tasks
+- [ ] 1. Allocation tables: `bed_allocations` (EXCLUDE on bed + stay; one live allocation per reservation), `check_events`; read-only RLS, audit, pgTAP
+- [ ] 2. `assign_bed` and `release_bed` RPCs: reservation and bed locks; bed active, same room type (or override with reason), gender policy (D-14), no block, `require_payment_before_allocation`
+- [ ] 3. `move_bed` RPC: atomic, both beds locked in id order; never 0 or 2 live allocations (criterion 2)
+- [ ] 4. `block_bed` / `release_bed_block` RPCs replacing direct `bed_blocks` writes; refuse a block over a live allocation (criterion 3); inventory actions use the RPCs
+- [ ] 5. Allocations follow bookings: cancel / expire / reject also cancel the live allocation (new migration; no applied migration edited)
+- [ ] 6. 20 parallel `assign_bed` calls on real Postgres (`test:db:parallel`); direct insert rejected with 23P01 (criterion 1)
+- [ ] 7. Check-in, check-out and no-show RPCs: checklist (ID sighted), payment-threshold guard (stub), audited hostel_admin override, no-show from 7 days after period start (D-5)
+- [ ] 8. Student self-service RPCs: own profile and emergency contact (limited columns); "my stay" read (booking, bed label, check-in info)
+- [ ] 9. Announcements: table, RLS, publish/expire RPC, pgTAP
+- [ ] 10. Server actions for tasks 2–9 (permission checks, error mapping)
+- [ ] 11. Staff bed map: assign, move, release, block
+- [ ] 12. Resident directory and profile (sensitive fields with `residents.read_sensitive` only)
+- [ ] 13. Check-in / check-out screen with checklist and override dialog
+- [ ] 14. Staff announcements screen
+- [ ] 15. Student portal: overview timeline, booking details, profile and emergency contact, check-in info, announcements
+- [ ] 16. E2E, accessibility and IDOR review (Playwright + axe at 360 and 1280 px; swapped-ID tests, criterion 4); acceptance review
+
+### Phase 4 decisions (product owner approved the plan with these defaults, in chat, 2026-12-03)
+- P4-A Payment threshold before Phase 5a: a `confirmed` reservation counts as threshold met (`paid_percent` is a stub that 5a replaces). The override path is still built and tested (criterion 5).
+- P4-B Check-in override: `hostel_admin` only, reason required, audited.
+- P4-C Bed assignment allowed from `held`, unless `require_payment_before_allocation` is set.
+- P4-D No-show: staff mark it from 7 days after the period start (D-5); reservation and allocation cancelled; no refund logic until 5a.
+- P4-E Resident status: `applicant` → `active` at check-in → `former` at check-out (when no other live stay).
+- P4-F Announcements: audiences `all_residents` and `period:<id>` only; plain-text body in column `body` (deviates from `body_md` in DATABASE_DESIGN, approved).
+- P4-G Bed map: mobile-first list grouped by room with per-bed actions; no drag-and-drop grid.
+- P4-H No new student emails in Phase 4 (allocation and check-in emails come with Phase 6).
+
+### Migrations to apply (product owner)
+- Phase 3's 8 pending migrations first (see "Open before Phase 3 sign-off").
+- Phase 4 migrations are listed per task as they land.
+
+### Test results
+| Date | Task | Command | Result |
+|---|---|---|---|
