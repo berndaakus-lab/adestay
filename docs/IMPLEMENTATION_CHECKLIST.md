@@ -788,9 +788,9 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - [x] 3. `move_bed` RPC: atomic, both beds locked in id order; never 0 or 2 live allocations (criterion 2) — done locally (2026-12-03); migration `20261203120000` **not yet applied on hosted dev**
 - [x] 4. `block_bed` / `release_bed_block` RPCs replacing direct `bed_blocks` writes; refuse a block over a live allocation (criterion 3); inventory actions use the RPCs — done locally (2026-12-03); migration `20261203130000` **not yet applied on hosted dev**; admin E2E rerun with the task 11 screens
 - [x] 5. Allocations follow bookings: cancel / expire / reject also cancel the live allocation (new migration; no applied migration edited) — done locally (2026-12-03); migration `20261203140000` **not yet applied on hosted dev**
-- [ ] 6. 20 parallel `assign_bed` calls on real Postgres (`test:db:parallel`); direct insert rejected with 23P01 (criterion 1)
-- [ ] 7. Check-in, check-out and no-show RPCs: checklist (ID sighted), payment-threshold guard (stub), audited hostel_admin override, no-show from 7 days after period start (D-5)
-- [ ] 8. Student self-service RPCs: own profile and emergency contact (limited columns); "my stay" read (booking, bed label, check-in info)
+- [x] 6. 20 parallel `assign_bed` calls on real Postgres (`test:db:parallel`); direct insert rejected with 23P01 (criterion 1) — done locally (2026-12-03), no migration; not in CI (as Phase 3 task 8)
+- [x] 7. Check-in, check-out and no-show RPCs: checklist (ID sighted), payment-threshold guard (stub), audited hostel_admin override, no-show from 7 days after period start (D-5) — done locally (2026-12-03); migration `20261203150000` **not yet applied on hosted dev**
+- [x] 8. Student self-service RPCs: own profile and emergency contact (limited columns); "my stay" read (booking, bed label, check-in info) — done locally (2026-12-03); migration `20261203160000` **not yet applied on hosted dev**
 - [ ] 9. Announcements: table, RLS, publish/expire RPC, pgTAP
 - [ ] 10. Server actions for tasks 2–9 (permission checks, error mapping)
 - [ ] 11. Staff bed map: assign, move, release, block
@@ -823,6 +823,9 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 | 2026-12-03 | 4 | `npm run test:db` | 38/38 passed (4 files), including `033_bed_block_rpcs` (16/16, criterion 3) and `010`/`018` updated to block beds through the RPC |
 | 2026-12-03 | 4 | `npx vitest run tests/unit/inventory-actions.test.ts` | 22/22 passed (block, overcommit warning, AS409 refusal, release, already released) |
 | 2026-12-03 | 5 | `034_allocations_follow_bookings`, `023_booking_staff_decisions`, `024_expire_reservations` (PGlite) | 3/3 files passed; 034 10/10 |
+| 2026-12-03 | 6 | `npm run test:db:parallel` (PostgreSQL 17, embedded) | 13/13 passed: Phase 3's 8 plus 5 new. Criterion 1: 20 parallel `assign_bed` for one bed, 10 rounds, exactly 1 allocation and 19 AS409 each round; a direct insert is rejected with 23P01; 20 parallel direct inserts as the table owner leave 1 allocation (19 × 23P01). Criterion 2: 20 parallel moves, 5 rounds, 1 succeeds, 19 × 55000, and an observer never saw a count other than 1. Criterion 3: `block_bed` vs `assign_bed` on one bed, 10 rounds, exactly one wins |
+| 2026-12-03 | 7 | `035_check_in_out` (PGlite) | 30/30 passed. Criterion 5: an unpaid hold is refused (AS402), front desk cannot override, the hostel admin can with a reason, which is kept on the event and audited as `checkin.override` |
+| 2026-12-03 | 8 | `036_student_self_service` (PGlite) | 18/18 passed (own stays only, swapped tenant, no direct update, field rules, audit masking) |
 
 ### Task 1 notes
 - Migration `20261203100000_create_bed_allocations.sql`. API roles can only read; writes come through RPCs. `bed_allocations_no_double_booking` (EXCLUDE on bed + stay where assigned/occupied) and a partial unique index (one live allocation per reservation).
@@ -850,3 +853,17 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - Migration `20261203140000_end_allocations_with_reservations.sql`: one trigger on `reservations` (held/confirmed → expired/cancelled/released) cancels the assigned allocation with "Hold expired", "Booking cancelled" or "Reservation released". **Deviation from the plan's wording:** a trigger instead of replacing `cancel_booking_request` and `app.expire_reservations`, so every present and future path is covered without copying those functions. Reject needs nothing (no reservation exists yet).
 - If a student has checked in, ending the reservation is refused (55000). This cannot happen through today's RPCs (check-in makes the reservation `fulfilled`).
 - An overdue hold keeps its allocation until the expiry job runs (daily on Vercel Hobby), so that bed stays taken until then. `assign_bed` already refuses a bed for the overdue hold itself.
+
+### Task 6 notes
+- Five tests added to `tests/concurrency/booking-races.test.ts`. `embedded-postgres` (already a pinned dev dependency) was missing from this worktree's `node_modules`; installed with `npm install --no-save`, so `package.json` and the lockfile are unchanged.
+
+### Task 7 notes
+- Migration `20261203150000_add_check_in_out.sql`: `public.check_in(allocation, checklist, notes?, override_reason?)`, `public.check_out(allocation, checklist, notes?, damage_minor?)`, `public.mark_no_show(allocation, notes?)`; permission `checkin.manage` (front desk, manager, hostel admin).
+- Guard: allocation `assigned`; checklist `id_sighted = true`; booking `held` (not overdue) or `confirmed`; `app.reservation_paid_percent` (stub for P4-A: confirmed = 100 %, otherwise 0 %) ≥ `min_paid_percent_for_checkin`. Below it: AS402, unless a hostel admin gives a 3-500 character reason (P4-B), which is saved on the check event and in an extra `checkin.override` audit entry. **Phase 5a must replace the stub** with invoice payments.
+- Check-in: allocation `occupied`, reservation `fulfilled` (confirmation time set if it was overridden from a hold), resident `active`. Check-out: allocation `vacated`, resident `former` once no other stay is live, optional damage amount on the event.
+- No-show (D-5, P4-D): from 7 days after the stay starts; allocation cancelled "No-show", reservation and request cancelled "No-show"; no refund logic until 5a. Key handover is part of the checklist (no separate key RPC).
+- New error code **AS402** (payment threshold not met).
+
+### Task 8 notes
+- Migration `20261203160000_add_student_self_service.sql`: `public.my_stays(tenant)` (SECURITY DEFINER; the caller's own requests with hold, room and bed, never by id from the caller) and `public.update_my_resident_profile(tenant, phone, institution, programme, level, emergency name, phone, relationship)` (rate limit 20 per hour, AS429).
+- Students cannot change their name, email, gender or student ID number (staff do, with `residents.manage`, task 12). Check-in information comes from the hostel's public profile (address, directions, contact, policies), so no new table.
