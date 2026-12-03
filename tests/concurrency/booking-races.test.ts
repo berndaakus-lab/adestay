@@ -332,3 +332,107 @@ describe("mixed staff work", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Phase 4, task 6. Bed allocation races (Phase 4 acceptance criteria 1 and 2).
+// ---------------------------------------------------------------------------------------------
+const firstBed = async (h: Hostel) =>
+  String((await admin.query("select id from public.beds where tenant_id = $1 order by label limit 1", [h.tenant])).rows[0].id);
+const beds = async (h: Hostel) =>
+  (await admin.query("select id from public.beds where tenant_id = $1 order by label", [h.tenant])).rows.map((r) => String(r.id));
+const liveOnBed = (bed: string) =>
+  count("select count(*) as n from public.bed_allocations where bed_id = $1 and status in ('assigned', 'occupied')", [bed]);
+
+describe("bed allocation", () => {
+  it("criterion 1: 20 parallel assign_bed calls for the same bed create exactly 1 allocation (10 rounds)", async () => {
+    for (let round = 0; round < 10; round++) {
+      const h = await hostel(20);
+      const bed = await firstBed(h);
+      const holds = await Promise.all(Array.from({ length: 20 }, () => hold(h, "5 days")));
+      const results = await race(holds.map((x) => ({
+        who: { user: h.manager } as Who, sql: "select public.assign_bed($1, $2)", params: [x.reservation, bed],
+      })));
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      expect(codes(results)).toEqual(Array(19).fill("AS409"));
+      expect(await liveOnBed(bed)).toBe(1);
+    }
+  });
+
+  it("criterion 1: a direct SQL insert that bypasses the RPC is rejected by the exclusion constraint", async () => {
+    const h = await hostel(2);
+    const bed = await firstBed(h);
+    const [a, b] = await Promise.all([hold(h, "5 days"), hold(h, "5 days")]);
+    const assigned = await race([{ who: { user: h.manager }, sql: "select public.assign_bed($1, $2)", params: [a.reservation, bed] }]);
+    expect(assigned[0].ok).toBe(true);
+    const resident = (await admin.query("select resident_id from public.booking_requests where id = $1", [b.request])).rows[0].resident_id;
+    await expect(admin.query(
+      `insert into public.bed_allocations (tenant_id, reservation_id, bed_id, resident_id, booking_period_id, stay)
+       values ($1, $2, $3, $4, $5, '[2041-01-01,2041-02-01)')`, [h.tenant, b.reservation, bed, resident, h.year],
+    )).rejects.toMatchObject({ code: "23P01" });
+    expect(await liveOnBed(bed)).toBe(1);
+  });
+
+  it("criterion 1: 20 parallel direct inserts for one bed (no RPC, no locks) leave exactly 1 allocation", async () => {
+    const h = await hostel(20);
+    const bed = await firstBed(h);
+    const holds = await Promise.all(Array.from({ length: 20 }, () => hold(h, "5 days")));
+    const rows = await Promise.all(holds.map(async (x) => ({
+      ...x,
+      resident: (await admin.query("select resident_id from public.booking_requests where id = $1", [x.request])).rows[0].resident_id,
+    })));
+    // As the table owner: no RLS, no grants, no RPC locks. Only the EXCLUDE constraint decides.
+    const owners = await Promise.all(rows.map(async (x) => {
+      const client = pg.getPgClient("adestay", "127.0.0.1");
+      await client.connect();
+      await client.query("begin");
+      return { client, x };
+    }));
+    const outcomes = await Promise.all(owners.map(({ client, x }) => fire(client,
+      `insert into public.bed_allocations (tenant_id, reservation_id, bed_id, resident_id, booking_period_id, stay)
+       values ($1, $2, $3, $4, $5, '[2040-09-01,2041-08-01)')`, [h.tenant, x.reservation, bed, x.resident, h.year])));
+    expect(outcomes.filter((r) => r.ok)).toHaveLength(1);
+    expect(codes(outcomes)).toEqual(Array(19).fill("23P01"));
+    expect(await liveOnBed(bed)).toBe(1);
+  });
+
+  it("criterion 2: 20 parallel moves of one student leave exactly one live bed, never 0 or 2", async () => {
+    for (let round = 0; round < 5; round++) {
+      const h = await hostel(24);
+      const all = await beds(h);
+      const x = await hold(h, "5 days");
+      const first = await race([{ who: { user: h.manager }, sql: "select public.assign_bed($1, $2) as id", params: [x.reservation, all[0]] }]);
+      const allocation = String(first[0].rows[0].id);
+      // An observer counts the student's live beds while the moves run.
+      let watching = true;
+      const seen = new Set<number>();
+      const observer = (async () => {
+        while (watching) {
+          seen.add(await count(
+            "select count(*) as n from public.bed_allocations where reservation_id = $1 and status in ('assigned', 'occupied')", [x.reservation]));
+        }
+      })();
+      const results = await race(all.slice(1, 21).map((bed) => ({
+        who: { user: h.manager } as Who, sql: "select public.move_bed($1, $2, 'Swap')", params: [allocation, bed],
+      })));
+      watching = false;
+      await observer;
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      expect(codes(results)).toEqual(Array(19).fill("55000"));
+      expect([...seen]).toEqual([1]);
+    }
+  });
+
+  it("criterion 3: block_bed and assign_bed racing for the same free bed cannot both win", async () => {
+    for (let round = 0; round < 10; round++) {
+      const h = await hostel(2);
+      const bed = await firstBed(h);
+      const x = await hold(h, "5 days");
+      const results = await race([
+        { who: { user: h.manager }, sql: "select * from public.block_bed($1, '2040-10-01', '2040-10-05', 'Leak')", params: [bed] },
+        { who: { user: h.manager }, sql: "select public.assign_bed($1, $2)", params: [x.reservation, bed] },
+      ]);
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      expect(codes(results)).toEqual(["AS409"]);
+    }
+  });
+});
