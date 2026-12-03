@@ -787,7 +787,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - [x] 2. `assign_bed` and `release_bed` RPCs: reservation and bed locks; bed active, same room type (or override with reason), gender policy (D-14), no block, `require_payment_before_allocation` — done locally (2026-12-03); migration `20261203110000` **not yet applied on hosted dev**
 - [x] 3. `move_bed` RPC: atomic, both beds locked in id order; never 0 or 2 live allocations (criterion 2) — done locally (2026-12-03); migration `20261203120000` **not yet applied on hosted dev**
 - [x] 4. `block_bed` / `release_bed_block` RPCs replacing direct `bed_blocks` writes; refuse a block over a live allocation (criterion 3); inventory actions use the RPCs — done locally (2026-12-03); migration `20261203130000` **not yet applied on hosted dev**; admin E2E rerun with the task 11 screens
-- [ ] 5. Allocations follow bookings: cancel / expire / reject also cancel the live allocation (new migration; no applied migration edited)
+- [x] 5. Allocations follow bookings: cancel / expire / reject also cancel the live allocation (new migration; no applied migration edited) — done locally (2026-12-03); migration `20261203140000` **not yet applied on hosted dev**
 - [ ] 6. 20 parallel `assign_bed` calls on real Postgres (`test:db:parallel`); direct insert rejected with 23P01 (criterion 1)
 - [ ] 7. Check-in, check-out and no-show RPCs: checklist (ID sighted), payment-threshold guard (stub), audited hostel_admin override, no-show from 7 days after period start (D-5)
 - [ ] 8. Student self-service RPCs: own profile and emergency contact (limited columns); "my stay" read (booking, bed label, check-in info)
@@ -822,6 +822,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 | 2026-12-03 | 3 | `032_move_bed` (PGlite) | 20/20 passed. Includes criterion 2: a refused move and a successful move both leave exactly one live allocation |
 | 2026-12-03 | 4 | `npm run test:db` | 38/38 passed (4 files), including `033_bed_block_rpcs` (16/16, criterion 3) and `010`/`018` updated to block beds through the RPC |
 | 2026-12-03 | 4 | `npx vitest run tests/unit/inventory-actions.test.ts` | 22/22 passed (block, overcommit warning, AS409 refusal, release, already released) |
+| 2026-12-03 | 5 | `034_allocations_follow_bookings`, `023_booking_staff_decisions`, `024_expire_reservations` (PGlite) | 3/3 files passed; 034 10/10 |
 
 ### Task 1 notes
 - Migration `20261203100000_create_bed_allocations.sql`. API roles can only read; writes come through RPCs. `bed_allocations_no_double_booking` (EXCLUDE on bed + stay where assigned/occupied) and a partial unique index (one live allocation per reservation).
@@ -844,3 +845,8 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - **Direct `bed_blocks` insert and update grants and policies are withdrawn**, so a block can no longer skip the allocation check. Phase 2 tests `010` and `018` now block beds through the RPC.
 - The bed row is locked as in `assign_bed`; a block over a live allocation is refused with AS409 (move the student first). A block that leaves fewer sellable beds than live reservations is allowed, with a warning on screen (`overcommitted`).
 - `src/lib/db-errors.ts` now maps 55000 (state) and AS409 (conflict) to staff messages. The fake Supabase for admin E2E has `block_bed` and `release_bed_block`.
+
+### Task 5 notes
+- Migration `20261203140000_end_allocations_with_reservations.sql`: one trigger on `reservations` (held/confirmed → expired/cancelled/released) cancels the assigned allocation with "Hold expired", "Booking cancelled" or "Reservation released". **Deviation from the plan's wording:** a trigger instead of replacing `cancel_booking_request` and `app.expire_reservations`, so every present and future path is covered without copying those functions. Reject needs nothing (no reservation exists yet).
+- If a student has checked in, ending the reservation is refused (55000). This cannot happen through today's RPCs (check-in makes the reservation `fulfilled`).
+- An overdue hold keeps its allocation until the expiry job runs (daily on Vercel Hobby), so that bed stays taken until then. `assign_bed` already refuses a bed for the overdue hold itself.
