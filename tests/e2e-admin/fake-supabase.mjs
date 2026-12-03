@@ -336,8 +336,29 @@ const invite = (tenant, email, role, set) => {
 };
 const resolved = (t) => (t && t.status !== "archived" ? [{ tenant_id: t.id, slug: t.slug, status: t.status }] : []);
 
-const RPC = {
-  my_memberships: (_a, uid) =>
+// Phase 4 allocation RPCs (the real ones are covered by pgTAP 030-033).
+const ALLOCATION_RPC = {
+  block_bed: (a, uid) => {
+    const bed = db.beds.find((b) => b.id === a.p_bed_id);
+    if (!bed || !has(uid, "inventory.manage")) refuse({ code: "42501", message: "not allowed" });
+    if (!a.p_reason || a.p_reason.trim().length < 3 || a.p_ends_on < a.p_starts_on) refuse({ code: "22023", message: "invalid" });
+    const taken = (db.bed_allocations ?? []).some((x) => x.bed_id === bed.id && ["assigned", "occupied"].includes(x.status));
+    if (taken) refuse({ code: "AS409", message: "allocated" });
+    if (db.bed_blocks.some((x) => x.bed_id === bed.id && !x.released_at && x.start <= a.p_ends_on && x.end >= a.p_starts_on)) refuse({ code: "AS409", message: "blocked" });
+    const row = { id: randomUUID(), tenant_id: bed.tenant_id, bed_id: bed.id, start: a.p_starts_on, end: a.p_ends_on, reason: a.p_reason.trim(), released_at: null };
+    db.bed_blocks.push(row);
+    return [{ block_id: row.id, overcommitted: false }];
+  },
+  release_bed_block: (a, uid) => {
+    const row = db.bed_blocks.find((x) => x.id === a.p_block_id);
+    if (!row || !has(uid, "inventory.manage")) refuse({ code: "42501", message: "not allowed" });
+    if (row.released_at) refuse({ code: "55000", message: "released" });
+    row.released_at = new Date().toISOString();
+    return null;
+  },
+};
+
+const RPC = {  my_memberships: (_a, uid) =>
     db.tenant_memberships
       .filter((m) => m.user_id === uid && m.status === "active" && db.tenants.find((t) => t.id === m.tenant_id)?.status === "active")
       .map((m) => {
@@ -357,6 +378,7 @@ const RPC = {
   submit_booking_request: submitBooking,
   lookup_booking: lookupBooking,
   ...BOOKING_RPC,
+  ...ALLOCATION_RPC,
   booking_form_rules: (a) => {
     const s = db.tenant_settings.find((x) => x.tenant_id === a.p_tenant_id);
     return s ? [{ student_id_required: s.student_id_required, gender_required: s.gender_policy_enforced }] : [];

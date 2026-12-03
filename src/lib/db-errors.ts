@@ -17,6 +17,10 @@ export interface DbErrorMessages {
   overlap?: string;
   /** 22023: an RPC refused the input or status change. */
   invalid?: string;
+  /** 55000: an RPC refused because of the record's current state. */
+  state?: string;
+  /** AS409: an RPC found the bed, capacity or slot already taken. */
+  conflict?: string;
 }
 
 export function dbErrorMessage(error: DbError, messages: DbErrorMessages = {}): string | null {
@@ -31,6 +35,10 @@ export function dbErrorMessage(error: DbError, messages: DbErrorMessages = {}): 
       return messages.overlap ?? "This overlaps an existing record.";
     case "22023":
       return messages.invalid ?? "Those values are not allowed. Check the form and try again.";
+    case "55000":
+      return messages.state ?? "This cannot be done in its current state. Refresh the page.";
+    case "AS409":
+      return messages.conflict ?? "Someone else just took this. Refresh the page.";
     case "42501":
       return "You do not have permission to do that.";
     default:

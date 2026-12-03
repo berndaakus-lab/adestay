@@ -118,10 +118,10 @@ select is(tests.cap('single', 'Year') || ' ' || tests.cap('two', 'Year') || ' ' 
 update public.beds set status = 'maintenance'
   where tenant_id = tests.tid() and label = 'B' and room_id = (select id from public.rooms where tenant_id = tests.tid() and label = 'T-1');
 update public.rooms set status = 'retired' where tenant_id = tests.tid() and label = 'F-7';
-insert into public.bed_blocks (tenant_id, bed_id, blocked, reason)
-select b.tenant_id, b.id, '[2026-10-01,2026-10-15]'::daterange, 'Ceiling leak'
-from public.beds b join public.rooms r on r.id = b.room_id
-where r.tenant_id = tests.tid() and r.label = 'F-1' and b.label = 'A';
+-- Phase 4: staff block beds through block_bed (direct inserts were withdrawn).
+select * from public.block_bed(
+  (select b.id from public.beds b join public.rooms r on r.id = b.room_id where r.tenant_id = tests.tid() and r.label = 'F-1' and b.label = 'A'),
+  '2026-10-01', '2026-10-15', 'Ceiling leak');
 
 select is(tests.cap('two', 'Year'), '20/1/0/19', 'a bed in maintenance is out of service');
 select is(tests.cap('four', 'Year'), '24/0/1/23', 'a retired room is gone and a blocked bed is not sellable');

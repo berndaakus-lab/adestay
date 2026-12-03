@@ -15,7 +15,6 @@ import {
   bedUpdateSchema,
   bookingPeriodSchema,
   idSchema,
-  inclusiveDateRange,
   roomSchema,
   roomTypePriceSchema,
   roomTypeSchema,
@@ -37,7 +36,8 @@ export interface InventoryFormState {
 }
 
 type Supabase = Awaited<ReturnType<typeof createSupabaseServerClient>>;
-type WriteResult = { data: { id: string }[] | null; error: DbError | null };
+/** `notice` replaces the success message, for a write that succeeded with a warning. */
+type WriteResult = { data: { id: string }[] | null; error: DbError | null; notice?: string };
 type Write<T> = (db: Supabase, tenantId: string, input: T) => PromiseLike<WriteResult>;
 
 const NOT_FOUND = "That record no longer exists. Refresh the page.";
@@ -60,7 +60,7 @@ async function runAction<S extends z.ZodType>(
   if (!parsed.success) return { status: "error", fieldErrors: fieldErrors(parsed.error) };
 
   const db = await createSupabaseServerClient();
-  const { data, error } = await write(db, tenantId, parsed.data);
+  const { data, error, notice } = await write(db, tenantId, parsed.data);
   if (error) {
     const message = dbErrorMessage(error, messages);
     if (message) return { status: "error", message };
@@ -74,7 +74,7 @@ async function runAction<S extends z.ZodType>(
 
   revalidatePath(`/t/${tenantSlug}`, "layout");
   refreshPublicSite(tenantId);
-  return { status: "success", message: success, id: data[0].id };
+  return { status: "success", message: notice ?? success, id: data[0].id };
 }
 
 const insertRow = (db: Supabase, table: string, tenantId: string, row: Record<string, unknown>) =>
@@ -212,22 +212,43 @@ export async function deleteBed(tenantSlug: string, _prev: InventoryFormState, f
     (db, tenantId, v) => deleteRow(db, "beds", tenantId, v.id), "Bed removed.", bedMessages);
 }
 
+/**
+ * Blocks go through block_bed / release_bed_block (Phase 4, task 4): the RPC locks the bed and
+ * refuses a block over a student's allocation, which a direct insert could not see.
+ */
 export async function createBedBlock(tenantSlug: string, _prev: InventoryFormState, formData: FormData) {
   return runAction(tenantSlug, "inventory.manage", bedBlockSchema, formData,
-    (db, tenantId, v) =>
-      insertRow(db, "bed_blocks", tenantId, { bed_id: v.bedId, blocked: inclusiveDateRange(v.startsOn, v.endsOn), reason: v.reason }),
+    async (db, _tenantId, v) => {
+      const { data, error } = await db.rpc("block_bed", {
+        p_bed_id: v.bedId, p_starts_on: v.startsOn, p_ends_on: v.endsOn, p_reason: v.reason,
+      });
+      const row = (data as { block_id: string; overcommitted: boolean }[] | null)?.[0];
+      return {
+        data: row ? [{ id: row.block_id }] : null,
+        error,
+        notice: row?.overcommitted
+          ? "Bed blocked. This room type now has fewer beds than reservations for those dates: move or contact the affected students."
+          : undefined,
+      };
+    },
     "Bed blocked.",
-    { overlap: "This bed is already blocked for some of those days.", linked: "Choose a bed from this hostel." });
+    {
+      overlap: "This bed is already blocked for some of those days.",
+      conflict: "A student has this bed on some of those days, or it is already blocked. Move the student first.",
+      invalid: "Check the dates and reason.",
+      linked: "Choose a bed from this hostel.",
+    });
 }
 
 export async function releaseBedBlock(tenantSlug: string, _prev: InventoryFormState, formData: FormData) {
   return runAction(tenantSlug, "inventory.manage", idSchema, formData,
-    (db, tenantId, v) =>
-      db.from("bed_blocks").update({ released_at: new Date().toISOString() })
-        .eq("tenant_id", tenantId).eq("id", v.id).is("released_at", null).select("id") as unknown as PromiseLike<WriteResult>,
-    "Block released.");
+    async (db, _tenantId, v) => {
+      const { error } = await db.rpc("release_bed_block", { p_block_id: v.id });
+      return { data: error ? null : [{ id: v.id }], error };
+    },
+    "Block released.",
+    { state: "This block has already been released. Refresh the page." });
 }
-
 // ---------------------------------------------------------------------------------------------
 // Prices (pricing.manage)
 // ---------------------------------------------------------------------------------------------

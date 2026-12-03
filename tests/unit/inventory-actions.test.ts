@@ -38,6 +38,10 @@ vi.mock("@/lib/server/authz", async () => {
 });
 vi.mock("@/lib/server/supabase/server", () => ({
   createSupabaseServerClient: async () => ({
+    async rpc(fn: string, args: unknown) {
+      h.calls.push({ table: fn, op: "rpc", payload: args, filters: [] });
+      return h.results.shift() ?? { data: [{ block_id: "new-id", overcommitted: false }], error: null };
+    },
     from(table: string) {
       const call: Call = { table, op: "", filters: [] };
       const query = {
@@ -175,17 +179,40 @@ describe("results", () => {
     log.mockRestore();
   });
 
-  it("sends a block as an inclusive range", async () => {
-    await createBedBlock("hostel-a", idle, form({ bedId: ROOM, startsOn: "2026-10-01", endsOn: "2026-10-15", reason: "Leak" }));
-    expect(h.calls[0].payload).toMatchObject({ blocked: "[2026-10-01,2026-10-15]", tenant_id: TENANT_A });
+  it("blocks a bed through block_bed with inclusive dates", async () => {
+    const result = await createBedBlock("hostel-a", idle, form({ bedId: ROOM, startsOn: "2026-10-01", endsOn: "2026-10-15", reason: "Leak" }));
+    expect(h.calls[0]).toMatchObject({ table: "block_bed", op: "rpc",
+      payload: { p_bed_id: ROOM, p_starts_on: "2026-10-01", p_ends_on: "2026-10-15", p_reason: "Leak" } });
+    expect(result).toMatchObject({ status: "success", message: "Bed blocked.", id: "new-id" });
   });
 
-  it("releases only a live block", async () => {
-    await releaseBedBlock("hostel-a", idle, form({ id: ROOM }));
-    expect(h.calls[0].filters).toContainEqual(["released_at", null]);
+  it("warns when a block overcommits the room type", async () => {
+    h.results.push({ data: [{ block_id: "b1", overcommitted: true }], error: null });
+    const result = await createBedBlock("hostel-a", idle, form({ bedId: ROOM, startsOn: "2026-10-01", endsOn: "2026-10-15", reason: "Leak" }));
+    expect(result.status).toBe("success");
+    expect(result.message).toMatch(/fewer beds than reservations/);
+  });
+
+  it("refuses to block a bed a student holds", async () => {
+    h.results.push({ data: null, error: { code: "AS409", message: "raw" } });
+    const result = await createBedBlock("hostel-a", idle, form({ bedId: ROOM, startsOn: "2026-10-01", endsOn: "2026-10-15", reason: "Leak" }));
+    expect(result).toMatchObject({ status: "error" });
+    expect(result.message).toMatch(/Move the student first/);
+  });
+
+  it("releases a block through release_bed_block", async () => {
+    h.results.push({ data: null, error: null });
+    const result = await releaseBedBlock("hostel-a", idle, form({ id: ROOM }));
+    expect(h.calls[0]).toMatchObject({ table: "release_bed_block", op: "rpc", payload: { p_block_id: ROOM } });
+    expect(result.status).toBe("success");
+  });
+
+  it("explains an already released block", async () => {
+    h.results.push({ data: null, error: { code: "55000" } });
+    const result = await releaseBedBlock("hostel-a", idle, form({ id: ROOM }));
+    expect(result.message).toMatch(/already been released/);
   });
 });
-
 describe("setRoomTypePrice", () => {
   const price = { roomTypeId: TYPE, bookingPeriodId: PERIOD, amount: "4,500", deposit: "1,000" };
   beforeEach(() => { h.access = member(["pricing.manage"]); });

@@ -786,7 +786,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - [x] 1. Allocation tables: `bed_allocations` (EXCLUDE on bed + stay; one live allocation per reservation), `check_events`; read-only RLS, audit, pgTAP — done locally (2026-12-03); migration `20261203100000` **not yet applied on hosted dev**
 - [x] 2. `assign_bed` and `release_bed` RPCs: reservation and bed locks; bed active, same room type (or override with reason), gender policy (D-14), no block, `require_payment_before_allocation` — done locally (2026-12-03); migration `20261203110000` **not yet applied on hosted dev**
 - [x] 3. `move_bed` RPC: atomic, both beds locked in id order; never 0 or 2 live allocations (criterion 2) — done locally (2026-12-03); migration `20261203120000` **not yet applied on hosted dev**
-- [ ] 4. `block_bed` / `release_bed_block` RPCs replacing direct `bed_blocks` writes; refuse a block over a live allocation (criterion 3); inventory actions use the RPCs
+- [x] 4. `block_bed` / `release_bed_block` RPCs replacing direct `bed_blocks` writes; refuse a block over a live allocation (criterion 3); inventory actions use the RPCs — done locally (2026-12-03); migration `20261203130000` **not yet applied on hosted dev**; admin E2E rerun with the task 11 screens
 - [ ] 5. Allocations follow bookings: cancel / expire / reject also cancel the live allocation (new migration; no applied migration edited)
 - [ ] 6. 20 parallel `assign_bed` calls on real Postgres (`test:db:parallel`); direct insert rejected with 23P01 (criterion 1)
 - [ ] 7. Check-in, check-out and no-show RPCs: checklist (ID sighted), payment-threshold guard (stub), audited hostel_admin override, no-show from 7 days after period start (D-5)
@@ -820,6 +820,8 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 | 2026-12-03 | 1 | `npm run test:db` | 34/35 before updating `001_schema_security` (its table count went from 20 to 22, as expected); after the update `001` and `030_bed_allocation_tables` (28/28) pass |
 | 2026-12-03 | 2 | `031_assign_and_release_bed` (PGlite) | 27/27 passed |
 | 2026-12-03 | 3 | `032_move_bed` (PGlite) | 20/20 passed. Includes criterion 2: a refused move and a successful move both leave exactly one live allocation |
+| 2026-12-03 | 4 | `npm run test:db` | 38/38 passed (4 files), including `033_bed_block_rpcs` (16/16, criterion 3) and `010`/`018` updated to block beds through the RPC |
+| 2026-12-03 | 4 | `npx vitest run tests/unit/inventory-actions.test.ts` | 22/22 passed (block, overcommit warning, AS409 refusal, release, already released) |
 
 ### Task 1 notes
 - Migration `20261203100000_create_bed_allocations.sql`. API roles can only read; writes come through RPCs. `bed_allocations_no_double_booking` (EXCLUDE on bed + stay where assigned/occupied) and a partial unique index (one live allocation per reservation).
@@ -836,3 +838,9 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 ### Task 3 notes
 - Migration `20261203120000_add_move_bed.sql`: `public.move_bed(allocation, new_bed, reason)`. Before arrival the old allocation is cancelled and the new one covers the same stay. After arrival the old one is vacated with its stay cut at today, and the new one is occupied from today with the original check-in time.
 - The new allocation links back through `moved_from_id`; a move to another room type keeps the reason as its override.
+
+### Task 4 notes
+- Migration `20261203130000_add_bed_block_rpcs.sql`: `public.block_bed(bed, starts_on, ends_on, reason)` returns `(block_id, overcommitted)`; `public.release_bed_block(block)`. Permission stays `inventory.manage`, as in Phase 2.
+- **Direct `bed_blocks` insert and update grants and policies are withdrawn**, so a block can no longer skip the allocation check. Phase 2 tests `010` and `018` now block beds through the RPC.
+- The bed row is locked as in `assign_bed`; a block over a live allocation is refused with AS409 (move the student first). A block that leaves fewer sellable beds than live reservations is allowed, with a warning on screen (`overcommitted`).
+- `src/lib/db-errors.ts` now maps 55000 (state) and AS409 (conflict) to staff messages. The fake Supabase for admin E2E has `block_bed` and `release_bed_block`.

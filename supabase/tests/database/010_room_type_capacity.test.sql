@@ -153,11 +153,12 @@ select is((select count(*)::int from public.room_type_capacity('aaaaaaaa-aaaa-4a
   'archived periods are left out');
 
 -- A block added later reduces capacity at once; releasing it restores it.
-insert into public.bed_blocks (tenant_id, bed_id, blocked, reason)
-select b.tenant_id, b.id, daterange('2027-03-01', '2027-03-05'), 'Pest control'
-from public.beds b join public.rooms r on r.id = b.room_id where r.label = 'FOUR-3' and b.label = 'A';
+-- Phase 4: staff block and release beds through RPCs (direct writes were withdrawn).
+select * from public.block_bed(
+  (select b.id from public.beds b join public.rooms r on r.id = b.room_id where r.label = 'FOUR-3' and b.label = 'A'),
+  '2027-03-01', '2027-03-04', 'Pest control');
 select is(tests.cap('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'four', 'Year'), '24/4/1/19', 'a new block reduces sellable beds');
-update public.bed_blocks set released_at = now() where reason = 'Pest control';
+select public.release_bed_block((select id from public.bed_blocks where reason = 'Pest control'));
 select is(tests.cap('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'four', 'Year'), '24/4/0/20', 'releasing it restores them');
 select is((select count(*)::int from public.room_type_capacity('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb')), 0,
   'admin A: nothing for hostel B');
