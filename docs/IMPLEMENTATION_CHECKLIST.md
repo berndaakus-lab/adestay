@@ -784,8 +784,8 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 
 ### Tasks
 - [x] 1. Allocation tables: `bed_allocations` (EXCLUDE on bed + stay; one live allocation per reservation), `check_events`; read-only RLS, audit, pgTAP — done locally (2026-12-03); migration `20261203100000` **not yet applied on hosted dev**
-- [ ] 2. `assign_bed` and `release_bed` RPCs: reservation and bed locks; bed active, same room type (or override with reason), gender policy (D-14), no block, `require_payment_before_allocation`
-- [ ] 3. `move_bed` RPC: atomic, both beds locked in id order; never 0 or 2 live allocations (criterion 2)
+- [x] 2. `assign_bed` and `release_bed` RPCs: reservation and bed locks; bed active, same room type (or override with reason), gender policy (D-14), no block, `require_payment_before_allocation` — done locally (2026-12-03); migration `20261203110000` **not yet applied on hosted dev**
+- [x] 3. `move_bed` RPC: atomic, both beds locked in id order; never 0 or 2 live allocations (criterion 2) — done locally (2026-12-03); migration `20261203120000` **not yet applied on hosted dev**
 - [ ] 4. `block_bed` / `release_bed_block` RPCs replacing direct `bed_blocks` writes; refuse a block over a live allocation (criterion 3); inventory actions use the RPCs
 - [ ] 5. Allocations follow bookings: cancel / expire / reject also cancel the live allocation (new migration; no applied migration edited)
 - [ ] 6. 20 parallel `assign_bed` calls on real Postgres (`test:db:parallel`); direct insert rejected with 23P01 (criterion 1)
@@ -818,9 +818,21 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 | Date | Task | Command | Result |
 |---|---|---|---|
 | 2026-12-03 | 1 | `npm run test:db` | 34/35 before updating `001_schema_security` (its table count went from 20 to 22, as expected); after the update `001` and `030_bed_allocation_tables` (28/28) pass |
+| 2026-12-03 | 2 | `031_assign_and_release_bed` (PGlite) | 27/27 passed |
+| 2026-12-03 | 3 | `032_move_bed` (PGlite) | 20/20 passed. Includes criterion 2: a refused move and a successful move both leave exactly one live allocation |
 
 ### Task 1 notes
 - Migration `20261203100000_create_bed_allocations.sql`. API roles can only read; writes come through RPCs. `bed_allocations_no_double_booking` (EXCLUDE on bed + stay where assigned/occupied) and a partial unique index (one live allocation per reservation).
 - Added beyond DATABASE_DESIGN: `override_reason` (room-type override, task 2), `moved_from_id` (move history, task 3), `ended_at`; `check_events.override_reason` (check-in override, task 7).
 - `check_events` is append-only (trigger), except when the whole hostel is deleted. Residents see their own `check_in`/`check_out` only; staff need `checkin.manage`. Allocations: `allocations.read` or `checkin.manage` (front desk needs the bed at check-in).
 - **Finding (pre-existing, not fixed):** deleting a hostel that has rooms fails, because `rooms_room_type_fk` is ON DELETE RESTRICT and fires before the cascade from `tenants` removes the rooms. Offboarding (DATABASE_DESIGN §7) must delete rooms first, or a later migration should change that key to NO ACTION.
+
+### Task 2 notes
+- Migration `20261203110000_add_assign_and_release_bed.sql`: `public.assign_bed(reservation, bed, override_reason?)`, `public.release_bed(allocation, reason)`, helpers `app.period_stay` and `app.check_bed_assignable` (shared with `move_bed`). Permission `allocations.manage` (hostel admin; no system staff set has it).
+- Errors: 42501 not allowed, 22023 invalid input (reason, room-type override), 55000 state (hold run out, already has a bed, bed not in use, gender), AS409 bed taken or blocked. The EXCLUDE constraint (23P01) stays the final guard.
+- The stay is the whole booking period. A bed in another room type needs an override reason (3-500 characters), kept in `override_reason`. Gender is checked only when the hostel enforces it (D-14); a student with no recorded gender cannot get a bed in a gendered room.
+- An occupied allocation cannot be released; it ends with check-out (task 7). No new audit actions: the allocation row is audited by its trigger.
+
+### Task 3 notes
+- Migration `20261203120000_add_move_bed.sql`: `public.move_bed(allocation, new_bed, reason)`. Before arrival the old allocation is cancelled and the new one covers the same stay. After arrival the old one is vacated with its stay cut at today, and the new one is occupied from today with the original check-in time.
+- The new allocation links back through `moved_from_id`; a move to another room type keeps the reason as its override.
