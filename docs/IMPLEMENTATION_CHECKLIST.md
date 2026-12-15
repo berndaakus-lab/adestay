@@ -796,7 +796,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - [x] 11. Staff bed map: assign, move, release, block — done locally (2026-12-15), no migration
 - [x] 12. Resident directory and profile (sensitive fields with `residents.read_sensitive` only) — done locally (2026-12-15); migration `20261203180000` **not yet applied on hosted dev**
 - [x] 13. Check-in / check-out screen with checklist and override dialog — done locally (2026-12-15), no migration
-- [ ] 14. Staff announcements screen
+- [x] 14. Staff announcements screen — done locally (2026-12-15), no migration
 - [ ] 15. Student portal: overview timeline, booking details, profile and emergency contact, check-in info, announcements
 - [ ] 16. E2E, accessibility and IDOR review (Playwright + axe at 360 and 1280 px; swapped-ID tests, criterion 4); acceptance review
 - [ ] 17. Motion system (product owner brief, in chat, 2026-12-03; design in UI_UX_DESIGN_SYSTEM §4a): tokens, reveals, room-card stagger, photo zoom, view transitions, form and button feedback, skeleton shimmer, overlay timing, success states, hero text panel; reduced motion; the LCP element never animates. CSS only, no new dependency. Built with the `frontend-design` skill (the brief's "Motion Design" and "UI UX Pro Max" skills are not installed). Record `npm run test:perf` before and after. Placed after task 16 because no earlier Phase 4 task builds the public pages it changes; screens built in tasks 11-15 use the same tokens from the start
@@ -837,6 +837,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 | 2026-12-15 | 9-12 | `npm run test:db` | 43/43 passed (4 files) |
 | 2026-12-15 | 12 | `npx vitest run tests/unit/allocation-actions.test.ts tests/unit/bed-map.test.ts tests/unit/inventory-display.test.ts` | 48/48 passed. `tsc` and ESLint clean as in task 11 |
 | 2026-12-15 | 13 | `npx vitest run tests/unit/check-in.test.ts` | 4/4 passed (arrivals within 7 days, no-show from day 7, leaving soonest first). `tsc` and ESLint clean |
+| 2026-12-15 | 14 | `npx vitest run tests/unit/announcements.test.ts` | 4/4 passed. `tsc` and ESLint clean |
 
 ### Task 1 notes
 - Migration `20261203100000_create_bed_allocations.sql`. API roles can only read; writes come through RPCs. `bed_allocations_no_double_booking` (EXCLUDE on bed + stay where assigned/occupied) and a partial unique index (one live allocation per reservation).
@@ -907,3 +908,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - Staff page `/t/<hostel>/check-in` (`checkin.manage`). "Arriving" lists students with an assigned bed whose stay starts within 7 days or has started, earliest first. "In residence" lists checked-in students, those leaving soonest first.
 - Check-in dialog: "I have seen the student's ID" (required), keys issued, room condition, notes. A hostel admin also sees a payment override reason field (P4-B); the RPC refuses it from anyone else. Check-out: keys returned, room condition, a damage amount in cedis, notes.
 - "Mark no-show" appears only from 7 days after the stay starts (D-5); before that the date it becomes available is shown.
+
+### Task 14 notes
+- Staff page `/t/<hostel>/announcements` (`announcements.manage`): new, edit, publish, withdraw (published) and delete (drafts only). Audience is all current residents or one booking period, with an optional "show until" date.
+- The staff menu now shows Bed allocation, Residents, Announcements and Check-in; the "Phase 4" placeholders are removed.
