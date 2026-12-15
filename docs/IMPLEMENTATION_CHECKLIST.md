@@ -793,7 +793,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - [x] 8. Student self-service RPCs: own profile and emergency contact (limited columns); "my stay" read (booking, bed label, check-in info) — done locally (2026-12-03); migration `20261203160000` **not yet applied on hosted dev**
 - [x] 9. Announcements: table, RLS, publish/expire RPC, pgTAP — done locally (2026-12-15); migration `20261203170000` **not yet applied on hosted dev**
 - [x] 10. Server actions for tasks 2–9 (permission checks, error mapping) — done locally (2026-12-15), no migration
-- [ ] 11. Staff bed map: assign, move, release, block
+- [x] 11. Staff bed map: assign, move, release, block — done locally (2026-12-15), no migration
 - [ ] 12. Resident directory and profile (sensitive fields with `residents.read_sensitive` only)
 - [ ] 13. Check-in / check-out screen with checklist and override dialog
 - [ ] 14. Staff announcements screen
@@ -831,6 +831,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 | 2026-12-15 | 9 | `001_schema_security`, `037_announcements` (PGlite) | 2/2 files passed; 037 20/20 (staff write, period audience, drafts and expired notices hidden from students, other hostel's notices hidden, delete only drafts, audit) |
 | 2026-12-15 | 5-9 | `npm run test:db` | 42/42 passed (4 files) |
 | 2026-12-15 | 10 | `npx vitest run tests/unit/allocation-actions.test.ts` | 21/21 passed. ESLint clean on the new files. `tsc --noEmit`: no errors in them (the only other errors are Next's generated `PageProps` types, which need a build, and `embedded-postgres` missing from this worktree's `node_modules`) |
+| 2026-12-15 | 11 | `npx vitest run tests/unit/bed-map.test.ts tests/unit/inventory-display.test.ts` | 21/21 passed. `next typegen` then `tsc --noEmit`: no errors outside `booking-races.test.ts` (`embedded-postgres` not installed in this worktree). ESLint clean. Browser E2E and axe for this screen run in task 16 |
 
 ### Task 1 notes
 - Migration `20261203100000_create_bed_allocations.sql`. API roles can only read; writes come through RPCs. `bed_allocations_no_double_booking` (EXCLUDE on bed + stay where assigned/occupied) and a partial unique index (one live allocation per reservation).
@@ -883,3 +884,10 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - Errors map to plain messages: AS409 and 23P01 → bed just assigned to someone else; 22023 → reason needed for another room type; 55000 → state-specific text (occupied bed, no-show before day 7); AS402 → payment threshold, a hostel admin can override with a reason. Raw database text is never shown.
 - `src/lib/server/actions/resident-profile-actions.ts`: the student's own profile and emergency contact; the hostel comes from the site, the student from the session, and no resident id is accepted from the form. A student with no booking at the hostel gets the same message whether or not they exist elsewhere.
 - Validation in `src/lib/validation/allocation.ts` (Ghana phone numbers normalised to E.164; damage entered in cedis, stored in pesewas).
+
+### Task 11 notes
+- Staff page `/t/<hostel>/allocations` ("Bed allocation" in the menu, `allocations.read`). It shows one booking period at a time (default: the one running today, else the next) as a list of rooms and beds, per P4-G. No grid and no drag-and-drop.
+- "Waiting for a bed" lists held and confirmed bookings in the period that have no bed. `allocations.manage` sees Assign, Move and Release. Beds of the booked room type are offered first; picking another type asks for the override reason. Release is offered only for assigned beds; a checked-in student is checked out instead.
+- Blocking stays on the room page under Rooms & beds (`inventory.manage`). The bed map links to it.
+- Student names appear only with `residents.read`; otherwise "Student". The map logic is the pure module `src/lib/bed-map.ts`.
+- A shared `FormDialog` (`src/components/staff/form-dialog.tsx`) is used for these and the later Phase 4 staff actions.

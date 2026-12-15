@@ -23,6 +23,7 @@ export const STAFF_NAV: StaffNavItem[] = [
   { label: "Overview", path: "", group: "Workspace" },
   { label: "Reservations", path: "/reservations", group: "Workspace", anyOf: ["bookings.read"] },
   { label: "Rooms & beds", path: "/inventory", group: "Workspace", anyOf: INVENTORY_PAGE_PERMISSIONS },
+  { label: "Bed allocation", path: "/allocations", group: "Workspace", anyOf: ["allocations.read"] },
   { label: "Residents", path: "/residents", group: "Workspace", anyOf: ["residents.read"], comingIn: "Phase 4" },
   { label: "Check-in", path: "/check-in", group: "Operations", anyOf: ["checkin.manage"], comingIn: "Phase 4" },
   { label: "Payments", path: "/payments", group: "Operations", anyOf: ["finance.read"], comingIn: "Phase 5" },
