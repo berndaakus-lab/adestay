@@ -792,7 +792,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - [x] 7. Check-in, check-out and no-show RPCs: checklist (ID sighted), payment-threshold guard (stub), audited hostel_admin override, no-show from 7 days after period start (D-5) — done locally (2026-12-03); migration `20261203150000` **not yet applied on hosted dev**
 - [x] 8. Student self-service RPCs: own profile and emergency contact (limited columns); "my stay" read (booking, bed label, check-in info) — done locally (2026-12-03); migration `20261203160000` **not yet applied on hosted dev**
 - [x] 9. Announcements: table, RLS, publish/expire RPC, pgTAP — done locally (2026-12-15); migration `20261203170000` **not yet applied on hosted dev**
-- [ ] 10. Server actions for tasks 2–9 (permission checks, error mapping)
+- [x] 10. Server actions for tasks 2–9 (permission checks, error mapping) — done locally (2026-12-15), no migration
 - [ ] 11. Staff bed map: assign, move, release, block
 - [ ] 12. Resident directory and profile (sensitive fields with `residents.read_sensitive` only)
 - [ ] 13. Check-in / check-out screen with checklist and override dialog
@@ -830,6 +830,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 | 2026-12-03 | 8 | `036_student_self_service` (PGlite) | 18/18 passed (own stays only, swapped tenant, no direct update, field rules, audit masking) |
 | 2026-12-15 | 9 | `001_schema_security`, `037_announcements` (PGlite) | 2/2 files passed; 037 20/20 (staff write, period audience, drafts and expired notices hidden from students, other hostel's notices hidden, delete only drafts, audit) |
 | 2026-12-15 | 5-9 | `npm run test:db` | 42/42 passed (4 files) |
+| 2026-12-15 | 10 | `npx vitest run tests/unit/allocation-actions.test.ts` | 21/21 passed. ESLint clean on the new files. `tsc --noEmit`: no errors in them (the only other errors are Next's generated `PageProps` types, which need a build, and `embedded-postgres` missing from this worktree's `node_modules`) |
 
 ### Task 1 notes
 - Migration `20261203100000_create_bed_allocations.sql`. API roles can only read; writes come through RPCs. `bed_allocations_no_double_booking` (EXCLUDE on bed + stay where assigned/occupied) and a partial unique index (one live allocation per reservation).
@@ -876,3 +877,9 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - Migration `20261203170000_create_announcements.sql`: table `announcements` and helper `app.is_current_resident(tenant, period)` (a live reservation, held, confirmed or fulfilled, in a period that has not ended).
 - Students read published, unexpired notices for all residents or their own period. Staff with `announcements.manage` write directly through RLS (a column-limited grant), so there is no publish RPC: publishing sets `published_at`, withdrawing sets `expires_at`, and only drafts can be deleted. Every change is audited.
 - Deviations from DATABASE_DESIGN (P4-F, approved 2026-12-03): the column is `body` (plain text), not `body_md`; the audience is `all_residents` or `period` with a `booking_period_id` foreign key, rather than a `period:<id>` string, so a deleted period cannot leave a dangling audience.
+
+### Task 10 notes
+- `src/lib/server/actions/allocation-actions.ts`: assign, move and release a bed (`allocations.manage`); check in, check out and no-show (`checkin.manage`); save, withdraw and delete announcements (`announcements.manage`). Each action takes the hostel from the URL slug, confirms the record belongs to that hostel before calling the RPC, and never trusts a tenant id from the form.
+- Errors map to plain messages: AS409 and 23P01 → bed just assigned to someone else; 22023 → reason needed for another room type; 55000 → state-specific text (occupied bed, no-show before day 7); AS402 → payment threshold, a hostel admin can override with a reason. Raw database text is never shown.
+- `src/lib/server/actions/resident-profile-actions.ts`: the student's own profile and emergency contact; the hostel comes from the site, the student from the session, and no resident id is accepted from the form. A student with no booking at the hostel gets the same message whether or not they exist elsewhere.
+- Validation in `src/lib/validation/allocation.ts` (Ghana phone numbers normalised to E.164; damage entered in cedis, stored in pesewas).
