@@ -10,7 +10,8 @@ const S = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const id = (suffix) => `00000000-0000-4000-8000-0000000000${suffix}`;
 const USERS = { platform: id("e1"), admin: id("a1"), manager: id("a2"), desk: id("a3"), pricer: id("a4"), accounts: id("a5"), suspended: id("c1"), student: id("d1"), reviewer: id("a6") };
 const SET = { desk: "90000000-0000-4000-8000-000000000001", manager: "90000000-0000-4000-8000-000000000002", pricer: "90000000-0000-4000-8000-000000000003", accounts: "90000000-0000-4000-8000-000000000004" };
-const CATALOG = ["inventory.read", "inventory.manage", "pricing.manage", "settings.read", "settings.manage", "staff.manage", "audit.read", "bookings.read", "bookings.review", "bookings.cancel", "residents.read"];
+const CATALOG = ["inventory.read", "inventory.manage", "pricing.manage", "settings.read", "settings.manage", "staff.manage", "audit.read", "bookings.read", "bookings.review", "bookings.cancel", "residents.read",
+  "residents.read_sensitive", "residents.manage", "allocations.read", "allocations.manage", "checkin.manage", "announcements.manage"];
 
 let db;
 const objects = new Map();
@@ -34,8 +35,8 @@ function seed() {
     tenant_profiles: [profile(T, "Alder House", true), profile(S, "Closed Hostel", true)],
     tenant_settings: [{ tenant_id: T, hold_duration_hours: 120, hold_extension_max: 1, deposit_policy: "fixed", deposit_value: 0, min_paid_percent_for_checkin: 100, require_payment_before_allocation: false, student_id_required: false, gender_policy_enforced: false }],
     permission_sets: [
-      { id: SET.desk, tenant_id: null, key: "front_desk", name: "Front Desk", description: "Arrivals and check-in.", permissions: ["inventory.read", "bookings.read", "residents.read"], is_system: true },
-      { id: SET.manager, tenant_id: null, key: "manager", name: "Manager", description: "Day-to-day running.", permissions: ["inventory.read", "inventory.manage", "settings.read", "audit.read", "bookings.read", "bookings.review", "bookings.cancel", "residents.read"], is_system: true },
+      { id: SET.desk, tenant_id: null, key: "front_desk", name: "Front Desk", description: "Arrivals and check-in.", permissions: ["inventory.read", "bookings.read", "residents.read", "residents.read_sensitive", "allocations.read", "checkin.manage"], is_system: true },
+      { id: SET.manager, tenant_id: null, key: "manager", name: "Manager", description: "Day-to-day running.", permissions: ["inventory.read", "inventory.manage", "settings.read", "audit.read", "bookings.read", "bookings.review", "bookings.cancel", "residents.read", "allocations.read", "allocations.manage", "announcements.manage"], is_system: true },
       { id: SET.pricer, tenant_id: T, key: "pricing", name: "Pricing", description: null, permissions: ["pricing.manage"], is_system: false },
       { id: SET.accounts, tenant_id: null, key: "accounts", name: "Accounts", description: null, permissions: ["finance.read"], is_system: true },
     ],
@@ -58,6 +59,8 @@ function seed() {
     booking_requests: [],
     reservations: [],
     residents: [],
+    bed_allocations: [],
+    announcements: [],
     // Made-up bookings for the lookup page, kept apart so submitted references stay predictable.
     lookup_bookings: [
       ["ALD-SUBM1T", "submitted"], ["ALD-REV1EW", "under_review"], ["ALD-WA1TL5", "waitlisted"], ["ALD-APPR0V", "approved"], ["ALD-C0NF1R", "confirmed"],
@@ -358,6 +361,157 @@ const ALLOCATION_RPC = {
   },
 };
 
+// Phase 4 screens (tasks 11-15). A current term around today, so arrivals and no-shows are real dates.
+const P4 = "10000000-0000-4000-8000-000000000008";
+const dayOffset = (n) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+const stayOf = (period) => `[${period.starts_on},${nextDay(period.ends_on)})`;
+const rangeStart = (range) => range.slice(1, 11);
+
+function seedPhase4() {
+  const term = { id: P4, tenant_id: T, name: "Current term", kind: "semester", starts_on: dayOffset(-8), ends_on: dayOffset(120), status: "open", booking_opens_at: null, booking_closes_at: null };
+  db.booking_periods.push(term);
+  const uuid = (group, n) => `${group}0000000-0000-4000-8000-0000000000${n}`;
+  const room1 = "30000000-0000-4000-8000-000000000001";
+  const bedsR1 = db.beds.filter((b) => b.room_id === room1);
+  const people = [
+    [11, "Ama Arrives", null, "confirmed", "assigned", 0],
+    [12, "Kofi Stays", null, "fulfilled", "occupied", 1],
+    [13, "Esi Portal", USERS.student, "confirmed", "assigned", 2],
+    [14, "Yaw Waiting", null, "held", null, null],
+  ];
+  for (const [n, name, user, hold, allocation, bed] of people) {
+    db.residents.push({ id: uuid(6, n), tenant_id: T, user_id: user, full_name: name, email: `student${n}@example.com`, phone_e164: "+233241234567", institution: "University of Ghana", programme: "Nursing", level: "200", status: allocation === "occupied" ? "active" : "applicant",
+      gender: "female", student_id_number: `UG-${n}`, emergency_contact_name: n === 13 ? "Kojo Portal" : null, emergency_contact_phone: n === 13 ? "+233200000013" : null, emergency_contact_relationship: n === 13 ? "Father" : null, blocked_reason: null, created_at: "2026-08-01T10:00:00Z" });
+    db.booking_requests.push({ id: uuid(7, n), tenant_id: T, reference: `ALD-REQ0${n}`, status: "approved", resident_id: uuid(6, n), room_type_id: "20000000-0000-4000-8000-000000000001", booking_period_id: P4,
+      quoted_amount_minor: 450000, quoted_deposit_minor: 100000, student_note: null, submitted_at: "2026-08-01T10:00:00Z", decided_at: "2026-08-02T10:00:00Z", decision_reason: null, cancel_reason: null, idempotency_key: randomUUID() });
+    db.reservations.push({ id: uuid(8, n), tenant_id: T, booking_request_id: uuid(7, n), room_type_id: "20000000-0000-4000-8000-000000000001", booking_period_id: P4, status: hold,
+      hold_expires_at: hold === "held" ? new Date(Date.now() + 50 * 3_600_000).toISOString() : null, confirmed_at: hold === "held" ? null : "2026-08-03T10:00:00Z", extensions_used: 0 });
+    if (allocation) {
+      db.bed_allocations.push({ id: uuid("b", n), tenant_id: T, reservation_id: uuid(8, n), bed_id: bedsR1[bed].id, resident_id: uuid(6, n), booking_period_id: P4, stay: stayOf(term), status: allocation,
+        assigned_at: "2026-08-04T10:00:00Z", checked_in_at: allocation === "occupied" ? `${term.starts_on}T09:00:00Z` : null, checked_out_at: null });
+    }
+  }
+  // Another hostel's resident, for the swapped-id checks.
+  db.residents.push({ id: uuid(6, 99), tenant_id: S, user_id: null, full_name: "Other Hostel Student", email: "other@example.com", phone_e164: null, institution: null, programme: null, level: null, status: "applicant", blocked_reason: null, created_at: "2026-08-01T10:00:00Z" });
+  db.announcements.push(
+    { id: uuid("c", "01"), tenant_id: T, title: "Water off on Monday", body: "The water will be off from 9:00 to 12:00 on Monday.", audience: "all_residents", booking_period_id: null, published_at: "2026-08-05T10:00:00Z", expires_at: null, created_at: "2026-08-05T10:00:00Z" },
+    { id: uuid("c", "02"), tenant_id: T, title: "Draft notice", body: "Not ready yet.", audience: "all_residents", booking_period_id: null, published_at: null, expires_at: null, created_at: "2026-08-06T10:00:00Z" },
+  );
+}
+
+const liveAllocation = (bedId, except) => db.bed_allocations.some((x) => x.bed_id === bedId && x.id !== except && ["assigned", "occupied"].includes(x.status));
+const staffAllocation = (allocationId, permission, uid) => {
+  const row = db.bed_allocations.find((x) => x.id === allocationId);
+  if (!row || !has(uid, permission)) refuse({ code: "42501", message: "not allowed" });
+  return row;
+};
+const bedRoomType = (bedId) => db.rooms.find((r) => r.id === db.beds.find((b) => b.id === bedId)?.room_id)?.room_type_id;
+const staffResident = (residentId, uid, extra) => {
+  const row = db.residents.find((r) => r.id === residentId);
+  if (!row || !has(uid, "residents.manage") || (extra && !has(uid, extra))) refuse({ code: "42501", message: "not allowed" });
+  return row;
+};
+const ownResident = (tenantId, uid) => db.residents.find((r) => r.tenant_id === tenantId && r.user_id === uid);
+
+const PHASE4_RPC = {
+  assign_bed: (a, uid) => {
+    const reservation = db.reservations.find((r) => r.id === a.p_reservation_id);
+    if (!reservation || !has(uid, "allocations.manage")) refuse({ code: "42501", message: "not allowed" });
+    if (!["held", "confirmed"].includes(reservation.status) || db.bed_allocations.some((x) => x.reservation_id === reservation.id && ["assigned", "occupied"].includes(x.status))) refuse({ code: "55000", message: "state" });
+    if (liveAllocation(a.p_bed_id)) refuse({ code: "AS409", message: "taken" });
+    if (bedRoomType(a.p_bed_id) !== reservation.room_type_id && !a.p_override_reason) refuse({ code: "22023", message: "room type" });
+    const request = db.booking_requests.find((r) => r.id === reservation.booking_request_id);
+    const period = db.booking_periods.find((p) => p.id === reservation.booking_period_id);
+    const row = { id: randomUUID(), tenant_id: T, reservation_id: reservation.id, bed_id: a.p_bed_id, resident_id: request.resident_id, booking_period_id: period.id, stay: stayOf(period), status: "assigned", assigned_at: new Date().toISOString(), checked_in_at: null, checked_out_at: null };
+    db.bed_allocations.push(row);
+    return row.id;
+  },
+  move_bed: (a, uid) => {
+    const row = staffAllocation(a.p_allocation_id, "allocations.manage", uid);
+    if (!["assigned", "occupied"].includes(row.status)) refuse({ code: "55000", message: "state" });
+    if (liveAllocation(a.p_new_bed_id, row.id)) refuse({ code: "AS409", message: "taken" });
+    const moved = { ...row, id: randomUUID(), bed_id: a.p_new_bed_id };
+    row.status = row.status === "occupied" ? "vacated" : "cancelled";
+    db.bed_allocations.push(moved);
+    return moved.id;
+  },
+  release_bed: (a, uid) => {
+    const row = staffAllocation(a.p_allocation_id, "allocations.manage", uid);
+    if (row.status !== "assigned") refuse({ code: "55000", message: "state" });
+    row.status = "cancelled";
+    return null;
+  },
+  check_in: (a, uid) => {
+    const row = staffAllocation(a.p_allocation_id, "checkin.manage", uid);
+    if (row.status !== "assigned") refuse({ code: "55000", message: "state" });
+    if (!a.p_checklist?.id_sighted) refuse({ code: "22023", message: "id" });
+    Object.assign(row, { status: "occupied", checked_in_at: new Date().toISOString() });
+    db.reservations.find((r) => r.id === row.reservation_id).status = "fulfilled";
+    db.residents.find((r) => r.id === row.resident_id).status = "active";
+    return null;
+  },
+  check_out: (a, uid) => {
+    const row = staffAllocation(a.p_allocation_id, "checkin.manage", uid);
+    if (row.status !== "occupied") refuse({ code: "55000", message: "state" });
+    Object.assign(row, { status: "vacated", checked_out_at: new Date().toISOString(), damage_minor: a.p_damage_minor });
+    db.residents.find((r) => r.id === row.resident_id).status = "former";
+    return null;
+  },
+  mark_no_show: (a, uid) => {
+    const row = staffAllocation(a.p_allocation_id, "checkin.manage", uid);
+    if (row.status !== "assigned" || dayOffset(0) < new Date(Date.parse(`${rangeStart(row.stay)}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)) refuse({ code: "55000", message: "state" });
+    row.status = "cancelled";
+    db.reservations.find((r) => r.id === row.reservation_id).status = "cancelled";
+    return null;
+  },
+  update_resident: (a, uid) => {
+    const row = staffResident(a.p_resident_id, uid);
+    Object.assign(row, { full_name: a.p_full_name, email: a.p_email, phone_e164: a.p_phone_e164, institution: a.p_institution, programme: a.p_programme, level: a.p_level });
+    return null;
+  },
+  update_resident_sensitive: (a, uid) => {
+    const row = staffResident(a.p_resident_id, uid, "residents.read_sensitive");
+    Object.assign(row, { gender: a.p_gender, student_id_number: a.p_student_id_number, emergency_contact_name: a.p_emergency_contact_name, emergency_contact_phone: a.p_emergency_contact_phone, emergency_contact_relationship: a.p_emergency_contact_relationship });
+    return null;
+  },
+  set_resident_blocked: (a, uid) => {
+    const row = staffResident(a.p_resident_id, uid);
+    if (a.p_blocked === (row.status === "blocked")) refuse({ code: "55000", message: "state" });
+    Object.assign(row, { status: a.p_blocked ? "blocked" : "applicant", blocked_reason: a.p_blocked ? a.p_reason : null });
+    return row.status;
+  },
+  get_resident_sensitive: (a, uid) => {
+    const row = db.residents.find((r) => r.id === a.p_resident_id);
+    if (!row || (row.user_id !== uid && !has(uid, "residents.read_sensitive"))) return [];
+    return [{ resident_id: row.id, gender: row.gender ?? null, student_id_number: row.student_id_number ?? null, emergency_contact_name: row.emergency_contact_name ?? null, emergency_contact_phone: row.emergency_contact_phone ?? null, emergency_contact_relationship: row.emergency_contact_relationship ?? null }];
+  },
+  my_stays: (a, uid) => {
+    if (!uid) refuse({ code: "42501", message: "not allowed" });
+    const me = ownResident(a.p_tenant_id, uid);
+    if (!me) return [];
+    return db.booking_requests.filter((r) => r.resident_id === me.id).map((r) => {
+      const hold = db.reservations.find((x) => x.booking_request_id === r.id);
+      const allocation = hold && db.bed_allocations.find((x) => x.reservation_id === hold.id && x.status !== "cancelled");
+      const bed = allocation && db.beds.find((b) => b.id === allocation.bed_id);
+      const room = bed && db.rooms.find((x) => x.id === bed.room_id);
+      const period = db.booking_periods.find((p) => p.id === r.booking_period_id);
+      return {
+        booking_request_id: r.id, reference: r.reference, request_status: r.status, submitted_at: r.submitted_at, decided_at: r.decided_at,
+        room_type_name: db.room_types.find((t) => t.id === r.room_type_id)?.name ?? "Room", period_name: period?.name ?? "Period", period_starts_on: period?.starts_on, period_ends_on: period?.ends_on,
+        quoted_amount_minor: r.quoted_amount_minor, quoted_deposit_minor: r.quoted_deposit_minor, currency: "GHS",
+        reservation_status: hold?.status ?? null, hold_expires_at: hold?.hold_expires_at ?? null, confirmed_at: hold?.confirmed_at ?? null,
+        allocation_status: allocation?.status ?? null, room_label: room?.label ?? null, room_block: room?.block ?? null, room_floor: room?.floor ?? null, bed_label: bed?.label ?? null,
+        checked_in_at: allocation?.checked_in_at ?? null, checked_out_at: allocation?.checked_out_at ?? null,
+      };
+    });
+  },
+  update_my_resident_profile: (a, uid) => {
+    const me = ownResident(a.p_tenant_id, uid);
+    if (!me) refuse({ code: "42501", message: "not allowed" });
+    Object.assign(me, { phone_e164: a.p_phone_e164, institution: a.p_institution, programme: a.p_programme, level: a.p_level, emergency_contact_name: a.p_emergency_contact_name, emergency_contact_phone: a.p_emergency_contact_phone, emergency_contact_relationship: a.p_emergency_contact_relationship });
+    return null;
+  },
+};
 const RPC = {  my_memberships: (_a, uid) =>
     db.tenant_memberships
       .filter((m) => m.user_id === uid && m.status === "active" && db.tenants.find((t) => t.id === m.tenant_id)?.status === "active")
@@ -379,6 +533,7 @@ const RPC = {  my_memberships: (_a, uid) =>
   lookup_booking: lookupBooking,
   ...BOOKING_RPC,
   ...ALLOCATION_RPC,
+  ...PHASE4_RPC,
   booking_form_rules: (a) => {
     const s = db.tenant_settings.find((x) => x.tenant_id === a.p_tenant_id);
     return s ? [{ student_id_required: s.student_id_required, gender_required: s.gender_policy_enforced }] : [];
@@ -462,8 +617,14 @@ function matches(row, url) {
     if (value.startsWith("eq.") && String(row[key]) !== value.slice(3)) return false;
     if (value.startsWith("neq.") && String(row[key]) === value.slice(4)) return false;
     if (value === "is.null" && row[key] != null) return false;
+    if (value === "not.is.null" && row[key] == null) return false;
     if (value.startsWith("in.(") && !value.slice(4, -1).split(",").map((x) => x.replaceAll('"', "")).includes(String(row[key]))) return false;
     if (value.startsWith("ilike.") && !String(row[key]).toLowerCase().includes(value.slice(6).replace(/[%*]/g, "").toLowerCase())) return false;
+  }
+  const or = url.searchParams.get("or");
+  if (or) {
+    const terms = [...or.matchAll(/(\w+)\.ilike\."%([^"]*)%"/g)];
+    if (terms.length && !terms.some(([, column, term]) => String(row[column] ?? "").toLowerCase().includes(term.toLowerCase()))) return false;
   }
   return true;
 }
@@ -480,13 +641,20 @@ function visible(table, uid) {
   }
   if (table === "platform_admins") return rows.filter((r) => r.user_id === uid);
   if (table === "booking_requests" || table === "reservations") return has(uid, "bookings.read") ? rows : [];
-  if (table === "residents") return has(uid, "residents.read") ? rows : [];
+  if (table === "residents") return has(uid, "residents.read") ? rows : rows.filter((r) => r.user_id === uid);
+  if (table === "bed_allocations") return has(uid, "allocations.read") || has(uid, "checkin.manage") ? rows : [];
+  if (table === "announcements") {
+    if (has(uid, "announcements.manage")) return rows;
+    const now = new Date().toISOString();
+    const current = db.residents.some((r) => r.user_id === uid && db.booking_requests.some((b) => b.resident_id === r.id && db.reservations.some((h) => h.booking_request_id === b.id && ["held", "confirmed", "fulfilled"].includes(h.status))));
+    return current ? rows.filter((a) => a.published_at && a.published_at <= now && (!a.expires_at || a.expires_at > now)) : [];
+  }
   return rows;
 }
 
 const WRITE_PERMISSION = {
   booking_periods: "inventory.manage", room_types: "inventory.manage", room_type_photos: "inventory.manage", rooms: "inventory.manage", beds: "inventory.manage", bed_blocks: "inventory.manage",
-  room_type_prices: "pricing.manage", tenant_profiles: "settings.manage", tenant_settings: "settings.manage", permission_sets: "staff.manage",
+  room_type_prices: "pricing.manage", announcements: "announcements.manage", tenant_profiles: "settings.manage", tenant_settings: "settings.manage", permission_sets: "staff.manage",
 };
 
 function constraint(table, row, uid) {
@@ -507,6 +675,15 @@ function constraint(table, row, uid) {
 
 function present(table, row) {
   if (table === "rooms") return { ...row, beds: db.beds.filter((b) => b.room_id === row.id) };
+  if (table === "bed_blocks") return { ...row, blocked: `[${row.start},${nextDay(row.end)})` };
+  const one = (rows, id) => rows.find((x) => x.id === id) ?? null;
+  if (table === "reservations") return { ...row, booking_requests: (({ reference, resident_id }) => ({ reference, resident_id }))(one(db.booking_requests, row.booking_request_id) ?? {}) };
+  if (table === "booking_requests") return { ...row, room_types: { name: one(db.room_types, row.room_type_id)?.name }, booking_periods: { name: one(db.booking_periods, row.booking_period_id)?.name } };
+  if (table === "bed_allocations") {
+    const bed = one(db.beds, row.bed_id);
+    const hold = one(db.reservations, row.reservation_id);
+    return { ...row, beds: bed && { label: bed.label, rooms: { label: one(db.rooms, bed.room_id)?.label } }, reservations: hold && { booking_requests: { reference: one(db.booking_requests, hold.booking_request_id)?.reference } } };
+  }
   if (table === "beds") return { ...row, bed_blocks: db.bed_blocks.filter((x) => x.bed_id === row.id).map((x) => ({ ...x, blocked: `[${x.start},${nextDay(x.end)})` })) };
   return row;
 }
@@ -592,6 +769,7 @@ http
         seedPublicSite();
         if (url.searchParams.get("rules") === "1") Object.assign(db.tenant_settings[0], { student_id_required: true, gender_policy_enforced: true });
         if (url.searchParams.get("bookings") === "1") seedBookings();
+        if (url.searchParams.get("phase4") === "1") seedPhase4();
         return send(res, {});
       }
       // The student's email code: 123456 is correct, and the token is unsigned like signIn's.
@@ -635,7 +813,10 @@ http
         const fn = RPC[path.slice("/rest/v1/rpc/".length)];
         if (!fn) return fail(res, 404, "PGRST202");
         try {
-          return send(res, fn(raw.length ? JSON.parse(raw) : {}, subject(req)));
+          const result = fn(raw.length ? JSON.parse(raw) : {}, subject(req));
+          // .maybeSingle() / .single() ask for one object.
+          if ((req.headers.accept ?? "").includes("vnd.pgrst.object") && Array.isArray(result)) return send(res, result[0] ?? null);
+          return send(res, result);
         } catch (error) {
           if (error?.code && error.message) return send(res, { code: error.code, message: error.message, details: null, hint: null }, 400);
           return typeof error === "string" ? fail(res, 400, error) : fail(res, 500, "XX000");

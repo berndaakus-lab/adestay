@@ -37,9 +37,9 @@ export const resetData = async () => {
 };
 
 /** Made-up published hostel with rooms, photos, prices and periods. */
-export const seedPublicSite = async (options: { rules?: boolean; bookings?: boolean } = {}) => {
+export const seedPublicSite = async (options: { rules?: boolean; bookings?: boolean; phase4?: boolean } = {}) => {
   await fetch(`${API}/__reset`);
-  const query = new URLSearchParams({ ...(options.rules ? { rules: "1" } : {}), ...(options.bookings ? { bookings: "1" } : {}) });
+  const query = new URLSearchParams({ ...(options.rules ? { rules: "1" } : {}), ...(options.bookings ? { bookings: "1" } : {}), ...(options.phase4 ? { phase4: "1" } : {}) });
   await fetch(`${API}/__seed-public?${query}`);
 };
 
