@@ -17,6 +17,9 @@ import {
   moveBedSchema,
   noShowSchema,
   releaseBedSchema,
+  residentBlockSchema,
+  residentSensitiveSchema,
+  staffResidentSchema,
 } from "@/lib/validation/allocation";
 
 /**
@@ -48,7 +51,7 @@ function failure(error: DbError, messages: DbErrorMessages & { payment?: string 
   return { status: "error", message: `Could not save. Try again, or quote reference ${reference}.` };
 }
 
-type Owned = "reservations" | "bed_allocations" | "bed_blocks" | "announcements";
+type Owned = "reservations" | "bed_allocations" | "bed_blocks" | "announcements" | "residents";
 
 interface StaffRpc<S extends z.ZodType> {
   permission: Permission;
@@ -265,4 +268,66 @@ export async function deleteAnnouncementDraft(tenantSlug: string, _prev: StaffFo
   if (!data?.length) return { status: "error", message: "Only drafts can be deleted. Withdraw a published announcement instead." };
   revalidatePath(`/t/${tenantSlug}`, "layout");
   return { status: "success", message: "Draft deleted." };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Resident records (task 12)
+// ---------------------------------------------------------------------------------------------
+const RESIDENT_MESSAGES: DbErrorMessages = {
+  invalid: "Check the details: a name, and an email address or phone number, are needed.",
+  state: "This resident's status has changed. Refresh the page.",
+};
+
+export async function updateResident(tenantSlug: string, _prev: StaffFormState, formData: FormData) {
+  return runRpc(tenantSlug, formData, {
+    permission: "residents.manage",
+    schema: staffResidentSchema,
+    owned: (input) => ({ table: "residents", id: input.id }),
+    rpc: "update_resident",
+    args: (input) => ({
+      p_resident_id: input.id,
+      p_full_name: input.fullName,
+      p_email: input.email,
+      p_phone_e164: input.phone,
+      p_institution: input.institution,
+      p_programme: input.programme,
+      p_level: input.level,
+    }),
+    success: "Resident details saved.",
+    messages: RESIDENT_MESSAGES,
+  });
+}
+
+export async function updateResidentSensitive(tenantSlug: string, _prev: StaffFormState, formData: FormData) {
+  const access = await authorizeStaffAction(tenantSlug, "residents.read_sensitive");
+  if (!access) return NO_PERMISSION;
+  return runRpc(tenantSlug, formData, {
+    permission: "residents.manage",
+    schema: residentSensitiveSchema,
+    owned: (input) => ({ table: "residents", id: input.id }),
+    rpc: "update_resident_sensitive",
+    args: (input) => ({
+      p_resident_id: input.id,
+      p_gender: input.gender,
+      p_student_id_number: input.studentIdNumber,
+      p_emergency_contact_name: input.emergencyName,
+      p_emergency_contact_phone: input.emergencyPhone,
+      p_emergency_contact_relationship: input.emergencyRelationship,
+    }),
+    success: "Private details saved.",
+    messages: { invalid: "Check the private details and try again." },
+  });
+}
+
+export async function setResidentBlocked(tenantSlug: string, _prev: StaffFormState, formData: FormData) {
+  const blocking = formData.get("blocked") === "true";
+  return runRpc(tenantSlug, formData, {
+    permission: "residents.manage",
+    schema: residentBlockSchema,
+    owned: (input) => ({ table: "residents", id: input.id }),
+    rpc: "set_resident_blocked",
+    args: (input) => ({ p_resident_id: input.id, p_blocked: input.blocked, p_reason: input.reason }),
+    success: blocking ? "Resident blocked. They cannot send new booking requests." : "Resident unblocked.",
+    messages: { state: blocking ? "This resident is already blocked." : "This resident is not blocked.", invalid: "Give a reason." },
+  });
 }

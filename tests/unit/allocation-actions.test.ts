@@ -70,10 +70,14 @@ import {
   moveBed,
   releaseBed,
   saveAnnouncement,
+  setResidentBlocked,
+  updateResident,
+  updateResidentSensitive,
   withdrawAnnouncement,
   type StaffFormState,
 } from "@/lib/server/actions/allocation-actions";
 import { updateMyProfile, type ProfileFormState } from "@/lib/server/actions/resident-profile-actions";
+import { residentSearch } from "@/lib/residents";
 
 const idle: StaffFormState = { status: "idle" };
 const form = (fields: Record<string, string>) => {
@@ -274,5 +278,63 @@ describe("student profile action", () => {
     h.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501" } });
     const result = await updateMyProfile(prev, form({ site: "hostel-a" }));
     expect(result.message).toBe("We could not find a booking for you at this hostel.");
+  });
+});
+
+describe("staff resident actions (task 12)", () => {
+  const RESIDENT = "60000000-0000-4000-8000-0000000000a1";
+
+  it("needs residents.manage to edit", async () => {
+    h.access = staff("residents.read", "residents.read_sensitive");
+    const result = await updateResident("hostel-a", idle, form({ id: RESIDENT, fullName: "Ama Mensah", email: "a@a.test" }));
+    expect(result.message).toMatch(/permission/);
+    expect(h.rpc).not.toHaveBeenCalled();
+  });
+
+  it("checks the resident is in this hostel, then saves normalised values", async () => {
+    h.access = staff("residents.manage");
+    const result = await updateResident("hostel-a", idle, form({ id: RESIDENT, fullName: " Ama Mensah ", email: "AMA@A.TEST", phone: "024 123 4567" }));
+    expect(h.calls[0]).toMatchObject({ table: "residents", filters: [["tenant_id", TENANT], ["id", RESIDENT]] });
+    expect(h.rpc).toHaveBeenCalledWith("update_resident", {
+      p_resident_id: RESIDENT,
+      p_full_name: "Ama Mensah",
+      p_email: "ama@a.test",
+      p_phone_e164: "+233241234567",
+      p_institution: null,
+      p_programme: null,
+      p_level: null,
+    });
+    expect(result.status).toBe("success");
+  });
+
+  it("needs an email or a phone", async () => {
+    h.access = staff("residents.manage");
+    const result = await updateResident("hostel-a", idle, form({ id: RESIDENT, fullName: "Ama Mensah" }));
+    expect(result.fieldErrors?.email).toMatch(/email address or a phone/);
+  });
+
+  it("needs residents.read_sensitive as well for private details", async () => {
+    h.access = staff("residents.manage");
+    const refused = await updateResidentSensitive("hostel-a", idle, form({ id: RESIDENT, gender: "female" }));
+    expect(refused.message).toMatch(/permission/);
+    h.access = staff("residents.manage", "residents.read_sensitive");
+    await updateResidentSensitive("hostel-a", idle, form({ id: RESIDENT, gender: "female", emergencyName: "Kojo", emergencyPhone: "0200000001" }));
+    expect(h.rpc).toHaveBeenCalledWith("update_resident_sensitive", expect.objectContaining({ p_gender: "female", p_emergency_contact_phone: "+233200000001" }));
+  });
+
+  it("blocks with a reason and explains a repeat", async () => {
+    h.access = staff("residents.manage");
+    await setResidentBlocked("hostel-a", idle, form({ id: RESIDENT, blocked: "true", reason: "Damaged property" }));
+    expect(h.rpc).toHaveBeenCalledWith("set_resident_blocked", { p_resident_id: RESIDENT, p_blocked: true, p_reason: "Damaged property" });
+    h.rpc.mockResolvedValueOnce({ data: null, error: { code: "55000" } });
+    const again = await setResidentBlocked("hostel-a", idle, form({ id: RESIDENT, blocked: "true", reason: "Damaged property" }));
+    expect(again.message).toBe("This resident is already blocked.");
+  });
+
+  it("keeps only safe characters in the directory search", () => {
+    expect(residentSearch(' Ama,"name.eq.x" ')).toBe("Amaname.eq.x");
+    expect(residentSearch("+233 24")).toBe("+233 24");
+    expect(residentSearch("a")).toBeNull();
+    expect(residentSearch(undefined)).toBeNull();
   });
 });

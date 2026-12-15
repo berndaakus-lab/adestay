@@ -794,7 +794,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - [x] 9. Announcements: table, RLS, publish/expire RPC, pgTAP — done locally (2026-12-15); migration `20261203170000` **not yet applied on hosted dev**
 - [x] 10. Server actions for tasks 2–9 (permission checks, error mapping) — done locally (2026-12-15), no migration
 - [x] 11. Staff bed map: assign, move, release, block — done locally (2026-12-15), no migration
-- [ ] 12. Resident directory and profile (sensitive fields with `residents.read_sensitive` only)
+- [x] 12. Resident directory and profile (sensitive fields with `residents.read_sensitive` only) — done locally (2026-12-15); migration `20261203180000` **not yet applied on hosted dev**
 - [ ] 13. Check-in / check-out screen with checklist and override dialog
 - [ ] 14. Staff announcements screen
 - [ ] 15. Student portal: overview timeline, booking details, profile and emergency contact, check-in info, announcements
@@ -815,6 +815,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - Phase 3's 8 pending migrations first (see "Open before Phase 3 sign-off").
 - Phase 4 migrations are listed per task as they land.
 - Task 9: `20261203170000_create_announcements.sql` (after tasks 1-8's `20261203100000` to `20261203160000`).
+- Task 12: `20261203180000_add_staff_resident_rpcs.sql`.
 
 ### Test results
 | Date | Task | Command | Result |
@@ -832,6 +833,9 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 | 2026-12-15 | 5-9 | `npm run test:db` | 42/42 passed (4 files) |
 | 2026-12-15 | 10 | `npx vitest run tests/unit/allocation-actions.test.ts` | 21/21 passed. ESLint clean on the new files. `tsc --noEmit`: no errors in them (the only other errors are Next's generated `PageProps` types, which need a build, and `embedded-postgres` missing from this worktree's `node_modules`) |
 | 2026-12-15 | 11 | `npx vitest run tests/unit/bed-map.test.ts tests/unit/inventory-display.test.ts` | 21/21 passed. `next typegen` then `tsc --noEmit`: no errors outside `booking-races.test.ts` (`embedded-postgres` not installed in this worktree). ESLint clean. Browser E2E and axe for this screen run in task 16 |
+| 2026-12-15 | 12 | `038_staff_resident_rpcs` (PGlite) | 22/22 passed (front desk and another hostel's admin refused with the same error as an unknown id; sensitive edits need `residents.read_sensitive`; block, repeat block, unblock to the right status; audited) |
+| 2026-12-15 | 9-12 | `npm run test:db` | 43/43 passed (4 files) |
+| 2026-12-15 | 12 | `npx vitest run tests/unit/allocation-actions.test.ts tests/unit/bed-map.test.ts tests/unit/inventory-display.test.ts` | 48/48 passed. `tsc` and ESLint clean as in task 11 |
 
 ### Task 1 notes
 - Migration `20261203100000_create_bed_allocations.sql`. API roles can only read; writes come through RPCs. `bed_allocations_no_double_booking` (EXCLUDE on bed + stay where assigned/occupied) and a partial unique index (one live allocation per reservation).
@@ -891,3 +895,9 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - Blocking stays on the room page under Rooms & beds (`inventory.manage`). The bed map links to it.
 - Student names appear only with `residents.read`; otherwise "Student". The map logic is the pure module `src/lib/bed-map.ts`.
 - A shared `FormDialog` (`src/components/staff/form-dialog.tsx`) is used for these and the later Phase 4 staff actions.
+
+### Task 12 notes
+- Staff pages `/t/<hostel>/residents` (directory: status tabs, search by name, email or phone, 50 per page) and `/t/<hostel>/residents/<id>` (details, bookings with `bookings.read`, beds with `allocations.read`).
+- Private details (gender, student ID number, emergency contact) are loaded only with `residents.read_sensitive`, through `get_resident_sensitive`. They are never in the directory query.
+- Migration `20261203180000_add_staff_resident_rpcs.sql`: `update_resident` (name, email, phone, institution, programme, level; `residents.manage`), `update_resident_sensitive` (also needs `residents.read_sensitive`, so nobody edits what they cannot see) and `set_resident_blocked` (reason required, audited as `resident.block` / `resident.unblock`; unblocking returns the status the resident's stays imply). An unknown id and another hostel's resident give the same 42501.
+- The directory search keeps only letters, digits, spaces and `@ . + ' -`, and the values are quoted in the PostgREST `or` filter.

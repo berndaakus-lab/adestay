@@ -140,3 +140,43 @@ export const residentProfileSchema = z
   });
 
 export type ResidentProfileInput = z.output<typeof residentProfileSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// Resident records (residents.manage; sensitive fields also residents.read_sensitive), task 12
+// ---------------------------------------------------------------------------------------------
+export const staffResidentSchema = z
+  .object({
+    id: z.uuid("Choose a valid resident"),
+    fullName: z.string("Enter the full name").trim().min(2, "Enter the full name").max(120, "Name is too long").regex(NO_CONTROL_CHARACTERS, "Name contains characters that are not allowed"),
+    email: z
+      .string()
+      .trim()
+      .optional()
+      .transform((v) => v?.toLowerCase() || null)
+      .refine((v) => v === null || z.email().safeParse(v).success, "Enter a valid email address"),
+    phone: optionalPhone("phone number"),
+    institution: optionalLine(120, "Institution"),
+    programme: optionalLine(120, "Programme"),
+    level: optionalLine(40, "Level"),
+  })
+  .refine((v) => v.email !== null || v.phone !== null, { path: ["email"], message: "Give an email address or a phone number" });
+
+export const residentSensitiveSchema = z
+  .object({
+    id: z.uuid("Choose a valid resident"),
+    gender: z.enum(["", "female", "male", "undisclosed"], "Choose a listed option").optional().transform((v) => v || null),
+    studentIdNumber: optionalLine(40, "Student ID number"),
+    emergencyName: optionalLine(120, "Name"),
+    emergencyPhone: optionalPhone("phone number"),
+    emergencyRelationship: optionalLine(60, "Relationship"),
+  })
+  .refine((v) => (v.emergencyName === null) === (v.emergencyPhone === null), {
+    path: ["emergencyPhone"],
+    message: "Give both the emergency contact's name and phone, or neither",
+  });
+
+export const residentBlockSchema = z.object({
+  id: z.uuid("Choose a valid resident"),
+  blocked: z.enum(["true", "false"]).transform((v) => v === "true"),
+  reason,
+});

@@ -56,6 +56,14 @@ export const bedAllocationStatus = {
   cancelled: { label: "Cancelled", tone: "neutral" },
 } as const satisfies Record<BedAllocationStatus, StatusStyle>;
 
+export type ResidentStatus = "applicant" | "active" | "former" | "blocked";
+export const residentStatus = {
+  applicant: { label: "Applicant", tone: "info" },
+  active: { label: "Living here", tone: "success" },
+  former: { label: "Former resident", tone: "neutral" },
+  blocked: { label: "Blocked", tone: "danger" },
+} as const satisfies Record<ResidentStatus, StatusStyle>;
+
 export const invoiceStatus = {
   draft: { label: "Draft", tone: "neutral" },
   issued: { label: "Due", tone: "warning" },
