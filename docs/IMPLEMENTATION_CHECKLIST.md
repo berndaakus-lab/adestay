@@ -797,7 +797,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - [x] 12. Resident directory and profile (sensitive fields with `residents.read_sensitive` only) — done locally (2026-12-15); migration `20261203180000` **not yet applied on hosted dev**
 - [x] 13. Check-in / check-out screen with checklist and override dialog — done locally (2026-12-15), no migration
 - [x] 14. Staff announcements screen — done locally (2026-12-15), no migration
-- [ ] 15. Student portal: overview timeline, booking details, profile and emergency contact, check-in info, announcements
+- [x] 15. Student portal: overview timeline, booking details, profile and emergency contact, check-in info, announcements — done locally (2026-12-15), no migration
 - [ ] 16. E2E, accessibility and IDOR review (Playwright + axe at 360 and 1280 px; swapped-ID tests, criterion 4); acceptance review
 - [ ] 17. Motion system (product owner brief, in chat, 2026-12-03; design in UI_UX_DESIGN_SYSTEM §4a): tokens, reveals, room-card stagger, photo zoom, view transitions, form and button feedback, skeleton shimmer, overlay timing, success states, hero text panel; reduced motion; the LCP element never animates. CSS only, no new dependency. Built with the `frontend-design` skill (the brief's "Motion Design" and "UI UX Pro Max" skills are not installed). Record `npm run test:perf` before and after. Placed after task 16 because no earlier Phase 4 task builds the public pages it changes; screens built in tasks 11-15 use the same tokens from the start
 
@@ -838,6 +838,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 | 2026-12-15 | 12 | `npx vitest run tests/unit/allocation-actions.test.ts tests/unit/bed-map.test.ts tests/unit/inventory-display.test.ts` | 48/48 passed. `tsc` and ESLint clean as in task 11 |
 | 2026-12-15 | 13 | `npx vitest run tests/unit/check-in.test.ts` | 4/4 passed (arrivals within 7 days, no-show from day 7, leaving soonest first). `tsc` and ESLint clean |
 | 2026-12-15 | 14 | `npx vitest run tests/unit/announcements.test.ts` | 4/4 passed. `tsc` and ESLint clean |
+| 2026-12-15 | 15 | `npx vitest run tests/unit/portal.test.ts` | 6/6 passed (timeline from request to check-out, where a booking stopped, which booking is current). `tsc` and ESLint clean |
 
 ### Task 1 notes
 - Migration `20261203100000_create_bed_allocations.sql`. API roles can only read; writes come through RPCs. `bed_allocations_no_double_booking` (EXCLUDE on bed + stay where assigned/occupied) and a partial unique index (one live allocation per reservation).
@@ -912,3 +913,8 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 ### Task 14 notes
 - Staff page `/t/<hostel>/announcements` (`announcements.manage`): new, edit, publish, withdraw (published) and delete (drafts only). Audience is all current residents or one booking period, with an optional "show until" date.
 - The staff menu now shows Bed allocation, Residents, Announcements and Check-in; the "Phase 4" placeholders are removed.
+
+### Task 15 notes
+- `/portal` on the hostel site replaces the placeholder. It shows the student's current booking (reference, room type, period, price and deposit, hold countdown, bed), a progress timeline (request sent, approved and held, place confirmed, bed assigned, checked in, checked out, or where it stopped), the hostel's announcements for current residents, arrival information from the hostel's public profile (address, Ghana Post GPS, directions, call and WhatsApp, house rules, "bring your ID"), the student's own details and emergency contact form, and older bookings.
+- Every read is the student's own: `my_stays` and `get_resident_sensitive` check the session; the residents row is read by `user_id` under RLS; announcements are filtered by RLS to current residents. No id from the URL or a form is used. The swapped-id E2E checks are in task 16.
+- Payments are not shown yet (Phase 5); the hold notice tells the student to pay the deposit before the hold ends.
