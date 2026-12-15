@@ -791,7 +791,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - [x] 6. 20 parallel `assign_bed` calls on real Postgres (`test:db:parallel`); direct insert rejected with 23P01 (criterion 1) — done locally (2026-12-03), no migration; not in CI (as Phase 3 task 8)
 - [x] 7. Check-in, check-out and no-show RPCs: checklist (ID sighted), payment-threshold guard (stub), audited hostel_admin override, no-show from 7 days after period start (D-5) — done locally (2026-12-03); migration `20261203150000` **not yet applied on hosted dev**
 - [x] 8. Student self-service RPCs: own profile and emergency contact (limited columns); "my stay" read (booking, bed label, check-in info) — done locally (2026-12-03); migration `20261203160000` **not yet applied on hosted dev**
-- [ ] 9. Announcements: table, RLS, publish/expire RPC, pgTAP
+- [x] 9. Announcements: table, RLS, publish/expire RPC, pgTAP — done locally (2026-12-15); migration `20261203170000` **not yet applied on hosted dev**
 - [ ] 10. Server actions for tasks 2–9 (permission checks, error mapping)
 - [ ] 11. Staff bed map: assign, move, release, block
 - [ ] 12. Resident directory and profile (sensitive fields with `residents.read_sensitive` only)
@@ -814,6 +814,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 ### Migrations to apply (product owner)
 - Phase 3's 8 pending migrations first (see "Open before Phase 3 sign-off").
 - Phase 4 migrations are listed per task as they land.
+- Task 9: `20261203170000_create_announcements.sql` (after tasks 1-8's `20261203100000` to `20261203160000`).
 
 ### Test results
 | Date | Task | Command | Result |
@@ -827,6 +828,8 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 | 2026-12-03 | 6 | `npm run test:db:parallel` (PostgreSQL 17, embedded) | 13/13 passed: Phase 3's 8 plus 5 new. Criterion 1: 20 parallel `assign_bed` for one bed, 10 rounds, exactly 1 allocation and 19 AS409 each round; a direct insert is rejected with 23P01; 20 parallel direct inserts as the table owner leave 1 allocation (19 × 23P01). Criterion 2: 20 parallel moves, 5 rounds, 1 succeeds, 19 × 55000, and an observer never saw a count other than 1. Criterion 3: `block_bed` vs `assign_bed` on one bed, 10 rounds, exactly one wins |
 | 2026-12-03 | 7 | `035_check_in_out` (PGlite) | 30/30 passed. Criterion 5: an unpaid hold is refused (AS402), front desk cannot override, the hostel admin can with a reason, which is kept on the event and audited as `checkin.override` |
 | 2026-12-03 | 8 | `036_student_self_service` (PGlite) | 18/18 passed (own stays only, swapped tenant, no direct update, field rules, audit masking) |
+| 2026-12-15 | 9 | `001_schema_security`, `037_announcements` (PGlite) | 2/2 files passed; 037 20/20 (staff write, period audience, drafts and expired notices hidden from students, other hostel's notices hidden, delete only drafts, audit) |
+| 2026-12-15 | 5-9 | `npm run test:db` | 42/42 passed (4 files) |
 
 ### Task 1 notes
 - Migration `20261203100000_create_bed_allocations.sql`. API roles can only read; writes come through RPCs. `bed_allocations_no_double_booking` (EXCLUDE on bed + stay where assigned/occupied) and a partial unique index (one live allocation per reservation).
@@ -868,3 +871,8 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 ### Task 8 notes
 - Migration `20261203160000_add_student_self_service.sql`: `public.my_stays(tenant)` (SECURITY DEFINER; the caller's own requests with hold, room and bed, never by id from the caller) and `public.update_my_resident_profile(tenant, phone, institution, programme, level, emergency name, phone, relationship)` (rate limit 20 per hour, AS429).
 - Students cannot change their name, email, gender or student ID number (staff do, with `residents.manage`, task 12). Check-in information comes from the hostel's public profile (address, directions, contact, policies), so no new table.
+
+### Task 9 notes
+- Migration `20261203170000_create_announcements.sql`: table `announcements` and helper `app.is_current_resident(tenant, period)` (a live reservation, held, confirmed or fulfilled, in a period that has not ended).
+- Students read published, unexpired notices for all residents or their own period. Staff with `announcements.manage` write directly through RLS (a column-limited grant), so there is no publish RPC: publishing sets `published_at`, withdrawing sets `expires_at`, and only drafts can be deleted. Every change is audited.
+- Deviations from DATABASE_DESIGN (P4-F, approved 2026-12-03): the column is `body` (plain text), not `body_md`; the audience is `all_residents` or `period` with a `booking_period_id` foreign key, rather than a `period:<id>` string, so a deleted period cannot leave a dangling audience.

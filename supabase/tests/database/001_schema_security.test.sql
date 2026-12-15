@@ -13,8 +13,8 @@ select is(
 select is(
   (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind = 'r'),
-  22,
-  'exactly the 22 expected public tables (Phase 1: 11, Phase 2 inventory: 7, Phase 3 booking: 2, Phase 4 allocation: 2)'
+  23,
+  'exactly the 23 expected public tables (Phase 1: 11, Phase 2 inventory: 7, Phase 3 booking: 2, Phase 4: 3)'
 );
 
 select has_table('public', 'tenants', 'tenants exists');
@@ -92,7 +92,7 @@ select is(
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname in ('app', 'private') and has_function_privilege('authenticated', p.oid, 'execute')),
   array['brand_color_is_readable', 'can_manage_public_asset', 'can_view_user_profile', 'delegable_permissions', 'has_break_glass',
-        'has_permission', 'is_hostel_admin', 'is_platform_admin', 'is_tenant_member', 'my_resident_id',
+        'has_permission', 'is_current_resident', 'is_hostel_admin', 'is_platform_admin', 'is_tenant_member', 'my_resident_id',
         'permission_catalog', 'resolve_tenant_by_host', 'resolve_tenant_by_slug', 'tenant_is_active', 'valid_permissions']::text[],
   'authenticated can execute only the whitelisted app helpers'
 );
