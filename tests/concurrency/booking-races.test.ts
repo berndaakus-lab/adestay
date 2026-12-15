@@ -339,7 +339,7 @@ describe("mixed staff work", () => {
 const firstBed = async (h: Hostel) =>
   String((await admin.query("select id from public.beds where tenant_id = $1 order by label limit 1", [h.tenant])).rows[0].id);
 const beds = async (h: Hostel) =>
-  (await admin.query("select id from public.beds where tenant_id = $1 order by label", [h.tenant])).rows.map((r) => String(r.id));
+  (await admin.query("select id from public.beds where tenant_id = $1 order by label", [h.tenant])).rows.map((r: { id: unknown }) => String(r.id));
 const liveOnBed = (bed: string) =>
   count("select count(*) as n from public.bed_allocations where bed_id = $1 and status in ('assigned', 'occupied')", [bed]);
 
@@ -411,7 +411,7 @@ describe("bed allocation", () => {
             "select count(*) as n from public.bed_allocations where reservation_id = $1 and status in ('assigned', 'occupied')", [x.reservation]));
         }
       })();
-      const results = await race(all.slice(1, 21).map((bed) => ({
+      const results = await race(all.slice(1, 21).map((bed: string) => ({
         who: { user: h.manager } as Who, sql: "select public.move_bed($1, $2, 'Swap')", params: [allocation, bed],
       })));
       watching = false;
