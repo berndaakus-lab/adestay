@@ -795,7 +795,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - [x] 10. Server actions for tasks 2–9 (permission checks, error mapping) — done locally (2026-12-15), no migration
 - [x] 11. Staff bed map: assign, move, release, block — done locally (2026-12-15), no migration
 - [x] 12. Resident directory and profile (sensitive fields with `residents.read_sensitive` only) — done locally (2026-12-15); migration `20261203180000` **not yet applied on hosted dev**
-- [ ] 13. Check-in / check-out screen with checklist and override dialog
+- [x] 13. Check-in / check-out screen with checklist and override dialog — done locally (2026-12-15), no migration
 - [ ] 14. Staff announcements screen
 - [ ] 15. Student portal: overview timeline, booking details, profile and emergency contact, check-in info, announcements
 - [ ] 16. E2E, accessibility and IDOR review (Playwright + axe at 360 and 1280 px; swapped-ID tests, criterion 4); acceptance review
@@ -836,6 +836,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 | 2026-12-15 | 12 | `038_staff_resident_rpcs` (PGlite) | 22/22 passed (front desk and another hostel's admin refused with the same error as an unknown id; sensitive edits need `residents.read_sensitive`; block, repeat block, unblock to the right status; audited) |
 | 2026-12-15 | 9-12 | `npm run test:db` | 43/43 passed (4 files) |
 | 2026-12-15 | 12 | `npx vitest run tests/unit/allocation-actions.test.ts tests/unit/bed-map.test.ts tests/unit/inventory-display.test.ts` | 48/48 passed. `tsc` and ESLint clean as in task 11 |
+| 2026-12-15 | 13 | `npx vitest run tests/unit/check-in.test.ts` | 4/4 passed (arrivals within 7 days, no-show from day 7, leaving soonest first). `tsc` and ESLint clean |
 
 ### Task 1 notes
 - Migration `20261203100000_create_bed_allocations.sql`. API roles can only read; writes come through RPCs. `bed_allocations_no_double_booking` (EXCLUDE on bed + stay where assigned/occupied) and a partial unique index (one live allocation per reservation).
@@ -901,3 +902,8 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - Private details (gender, student ID number, emergency contact) are loaded only with `residents.read_sensitive`, through `get_resident_sensitive`. They are never in the directory query.
 - Migration `20261203180000_add_staff_resident_rpcs.sql`: `update_resident` (name, email, phone, institution, programme, level; `residents.manage`), `update_resident_sensitive` (also needs `residents.read_sensitive`, so nobody edits what they cannot see) and `set_resident_blocked` (reason required, audited as `resident.block` / `resident.unblock`; unblocking returns the status the resident's stays imply). An unknown id and another hostel's resident give the same 42501.
 - The directory search keeps only letters, digits, spaces and `@ . + ' -`, and the values are quoted in the PostgREST `or` filter.
+
+### Task 13 notes
+- Staff page `/t/<hostel>/check-in` (`checkin.manage`). "Arriving" lists students with an assigned bed whose stay starts within 7 days or has started, earliest first. "In residence" lists checked-in students, those leaving soonest first.
+- Check-in dialog: "I have seen the student's ID" (required), keys issued, room condition, notes. A hostel admin also sees a payment override reason field (P4-B); the RPC refuses it from anyone else. Check-out: keys returned, room condition, a damage amount in cedis, notes.
+- "Mark no-show" appears only from 7 days after the stay starts (D-5); before that the date it becomes available is shown.
