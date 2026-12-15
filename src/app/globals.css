@@ -200,6 +200,14 @@
   }
 }
 
+/* Scroll reveals move only: a scroll-linked fade would leave text half-transparent (and below
+   contrast) for as long as a card sits at the edge of the screen. */
+@keyframes motion-lift {
+  from {
+    transform: translateY(var(--motion-distance));
+  }
+}
+
 @keyframes motion-drop {
   from {
     opacity: 0;
@@ -226,11 +234,11 @@
     animation: motion-rise var(--motion-slow) var(--ease-out) 80ms both;
   }
 
-  /* Rows 1 and 2: below-the-fold sections and room cards reveal as they scroll in, once. Cards
+  /* Rows 1 and 2: room cards after the first lift into place as they scroll in. Cards
      step 50 ms apart through --i (set on the server, at most 6 steps). */
   @supports (animation-timeline: view()) {
     .motion-reveal {
-      animation: motion-rise linear both;
+      animation: motion-lift linear both;
       animation-timeline: view();
       animation-range: entry 0% entry calc(60% + min(var(--i, 0), 6) * 5%);
     }

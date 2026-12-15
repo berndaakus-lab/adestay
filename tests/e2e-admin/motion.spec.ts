@@ -48,7 +48,9 @@ test("later room cards reveal, staggered, only as they scroll in", async ({ page
   await expect(cards.first()).toHaveAttribute("style", /--i:\s*1/);
   await cards.last().scrollIntoViewIfNeeded();
   await expect(cards.last()).toBeVisible();
-  await expect.poll(() => cards.last().evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  // Reveals move but never fade, so text keeps full contrast while a card is half in view.
+  for (const card of await cards.all()) expect(await card.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  await expect.poll(() => cards.last().evaluate((el) => getComputedStyle(el).transform)).toMatch(/^(none|matrix\(1, 0, 0, 1, 0, 0\))$/);
 });
 
 test("with reduced motion nothing moves and nothing waits", async ({ browser }) => {
