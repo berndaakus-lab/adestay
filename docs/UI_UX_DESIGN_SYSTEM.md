@@ -129,6 +129,76 @@ Fonts are self-hosted through `next/font` (no runtime Google Fonts `@import`), w
   - Public pages are server-rendered/ISR with minimal client JS.
   - Photos are lazy-loaded below the fold.
 
+## 4a. Motion system (product owner brief, 2026-12-03)
+
+Motion is quiet and deliberate. It confirms what just happened or eases a change of view. It never decorates, never loops, and never stands between a student and the rooms, the booking form or their booking status. The brief was written for a shop, so its terms map as follows:
+
+| Brief | AdeStay |
+|---|---|
+| Product card | Room card |
+| Cart | Booking form, hold timer, "request sent" |
+| Checkout | Booking form |
+| Order confirmation | Booking confirmation and status page |
+| Hero | Hostel home hero |
+
+Built with the `frontend-design` skill. The "Motion Design" and "UI UX Pro Max" skills named in the brief are not installed here.
+
+### Tokens (one set, used everywhere)
+Defined once as CSS variables in `src/app/globals.css` and exposed to Tailwind. No component sets its own duration or curve.
+
+| Token | Value | Use |
+|---|---|---|
+| `--motion-fast` | `120ms` | Button hover and press, focus, small colour or opacity changes |
+| `--motion-base` | `200ms` | Dropdowns, tooltips, dialog and sheet exit, image hover zoom |
+| `--motion-slow` | `320ms` | Dialog and sheet entrance, section reveal, success state |
+| `--motion-stagger` | `50ms` | Delay between room cards; at most 6 steps (300 ms) |
+| `--ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | Anything entering |
+| `--ease-in` | `cubic-bezier(0.4, 0, 1, 1)` | Anything leaving |
+| `--ease-standard` | `cubic-bezier(0.2, 0, 0, 1)` | State changes in place (hover, press) |
+| `--motion-distance` | `8px` | The only translate distance for reveals |
+| `--motion-scale-press` | `0.98` | Button press |
+| `--motion-scale-zoom` | `1.04` | Room photo hover zoom |
+
+### What moves, and how
+Only `transform` and `opacity` are animated, so nothing reflows. Every animated element keeps its final size and position from the first frame, so there is no layout shift.
+
+| # | Element | Motion | Technique |
+|---|---|---|---|
+| 1 | Section reveals (public pages below the fold) | Fade and 8 px rise as the section enters the viewport, once | CSS `animation-timeline: view()` with `animation-range: entry`. Browsers without it show the section at once (no JavaScript fallback) |
+| 2 | Room cards (room list, home) | Same reveal, staggered 50 ms per card, at most 6 steps | CSS `animation-delay: calc(var(--i) * var(--motion-stagger))`, `--i` set on the server |
+| 3 | Room photos | Zoom to 1.04 inside a fixed `overflow: hidden` frame on hover or focus within the card | CSS transition, pointer devices only (`@media (hover: hover)`) |
+| 4 | Navigation | Same-document view transition (cross-fade) between public pages where supported | CSS `@view-transition { navigation: auto; }`; no router changes, no library |
+| 5 | Booking form | Field error text fades in; the step and summary panel cross-fade; the submit button shows its progress state | CSS on existing state attributes |
+| 6 | Buttons | Hover colour at `--motion-fast`; press scales to 0.98 | CSS `:active`, already-present button component |
+| 7 | Skeletons | Subtle shimmer: a light gradient sweep every 1.6 s, only while content is loading | CSS keyframes moving a light pseudo-element with `transform` (not `background-position`); it ends when the skeleton is replaced |
+| 8 | Dialogs, sheets, dropdowns (including the staff mobile menu and the approve, reject and cancel dialogs) | Fade and scale from 0.98 (dialogs), slide from the edge (sheets), fade and 4 px drop (menus) | `tw-animate-css` classes already used by shadcn/ui, retimed to the tokens |
+| 9 | Success and confirmation (request sent, booking confirmation, status page, staff "saved" messages) | The check icon scales from 0.9 and fades in, then the message fades in (no stroke drawing, which is not transform or opacity) | CSS, once, `--motion-slow` |
+| 10 | Home hero | Only the **text panel below or beside the heading** may rise 8 px and fade in; the hero photo and the `<h1>` never animate | CSS, once on load |
+
+### What never moves
+- **The LCP element** (the hero photo and the hero heading on Home, the first room photo on Rooms and Room details). It is visible and painted in its final state from the first frame: no fade, no delay, no transform, no `opacity: 0` start. Phase 3 acceptance criterion 6 is still open for Home (about 3.1 s against 2.5 s), so this rule is checked by test.
+- Prices, availability badges, the hold timer's numbers, form inputs, error summaries, tables and anything a screen reader announces.
+- Anything above the fold on first load, except the hero text panel (row 10).
+- No parallax, no scroll-jacking, no smooth-scroll override, no autoplaying or looping animation, no animated counters, no confetti.
+- Staff pages get only rows 6, 7, 8 and 9 (buttons, skeletons, overlays, saved state). No reveals or staggering in the admin.
+
+### Reduced motion
+Under `prefers-reduced-motion: reduce`, every movement is removed: transforms, view transitions, the shimmer and the stagger. Only opacity changes of `--motion-fast` or less remain, so state changes are still noticeable. Content is never hidden waiting for an animation, so with motion off (or in a browser without `animation-timeline`) everything is simply there. The existing global rule in `globals.css` stays as the safety net.
+
+### Performance budget
+- **No new runtime dependency.** CSS only (tokens, keyframes, `@starting-style`, `animation-timeline` with a no-animation fallback, `@view-transition`). `tw-animate-css` is already installed. A library is added only if CSS cannot do something, with its bundle cost reported and approved first.
+- **No new JavaScript on stored public pages.** The stagger index is rendered by the server; reveals need no observer.
+- At most 2 animated properties (`transform`, `opacity`) per element; `will-change` only during an animation, never left on.
+- `npm run test:perf` must not get worse on any page: LCP, Total Blocking Time and CLS no higher than before, CLS stays at or below 0.02 (the current baseline is recorded when the work starts).
+
+### Test plan
+1. Record `npm run test:perf` **before** the change, then after, in the checklist (real results).
+2. Admin and public E2E with axe: 0 serious or critical violations, as before.
+3. Playwright with `reducedMotion: "reduce"`: no element has a running animation or transition longer than `--motion-fast` (checked through `document.getAnimations()`), and every reveal section is visible without scrolling events.
+4. A Playwright check on Home, Rooms and Room details: the LCP element has `opacity: 1`, no transform and no animation from the first paint.
+5. A Playwright check that the first room card is visible and clickable without waiting for any animation, and that the booking form submits while an animation is running.
+6. Manual check on a 360 px phone emulation: no jank while scrolling the room list, no layout shift as cards reveal.
+
 ## 5. Avoid (from the brief)
 Generic AI gradients, heavy rounded "bubble" cards, cluttered dashboards with decorative metrics, mixed type families, and decoration that reduces usability. The export's single hero gradient overlay (for text legibility on photos) is acceptable.
 

@@ -799,6 +799,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - [ ] 14. Staff announcements screen
 - [ ] 15. Student portal: overview timeline, booking details, profile and emergency contact, check-in info, announcements
 - [ ] 16. E2E, accessibility and IDOR review (Playwright + axe at 360 and 1280 px; swapped-ID tests, criterion 4); acceptance review
+- [ ] 17. Motion system (product owner brief, in chat, 2026-12-03; design in UI_UX_DESIGN_SYSTEM §4a): tokens, reveals, room-card stagger, photo zoom, view transitions, form and button feedback, skeleton shimmer, overlay timing, success states, hero text panel; reduced motion; the LCP element never animates. CSS only, no new dependency. Built with the `frontend-design` skill (the brief's "Motion Design" and "UI UX Pro Max" skills are not installed). Record `npm run test:perf` before and after. Placed after task 16 because no earlier Phase 4 task builds the public pages it changes; screens built in tasks 11-15 use the same tokens from the start
 
 ### Phase 4 decisions (product owner approved the plan with these defaults, in chat, 2026-12-03)
 - P4-A Payment threshold before Phase 5a: a `confirmed` reservation counts as threshold met (`paid_percent` is a stub that 5a replaces). The override path is still built and tested (criterion 5).
