@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { Check } from "lucide-react";
 import { FormMessage, SelectField, TextField, useActionForm } from "@/components/forms/form-bits";
 import { MoneyAmount } from "@/components/money-amount";
 import { AvailabilityBadge } from "@/components/site/availability-badge";
@@ -29,10 +30,13 @@ function Confirmation({ state, hostelName, roomsHref, statusHref }: { state: Boo
   useEffect(() => heading.current?.focus(), []);
   return (
     <div className="flex flex-col gap-5" role="status">
-      <h2 ref={heading} tabIndex={-1} className="text-3xl outline-none">
+      <span className="motion-success flex size-12 items-center justify-center rounded-full bg-success-bg text-success" aria-hidden="true">
+        <Check className="size-6" />
+      </span>
+      <h2 ref={heading} tabIndex={-1} className="motion-success-text text-3xl outline-none">
         We have your request
       </h2>
-      <div className="rounded-lg border border-border bg-card p-5">
+      <div className="motion-success-text rounded-lg border border-border bg-card p-5">
         <p className="text-sm text-muted-foreground">Your booking reference</p>
         <p className="mt-1 font-mono text-2xl font-semibold tracking-wider break-all">{state.reference}</p>
       </div>

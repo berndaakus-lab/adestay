@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import Link from "next/link";
 import { BedDouble } from "lucide-react";
 import { MoneyAmount } from "@/components/money-amount";
@@ -12,13 +13,18 @@ export const periodDates = (offer: Pick<RoomOffer, "startsOn" | "endsOn">) => `$
 export const occupancyLabel = (beds: number) => (beds === 1 ? "1 person per room" : `${beds} people per room`);
 export const GENDER_LABEL = { any: "Open to all", female: "Female only", male: "Male only" } as const;
 
-export function RoomCard({ room, offer, href, priority = false }: { room: PublicRoomType; offer?: RoomOffer; href: string; priority?: boolean }) {
+/** `index` staggers the scroll reveal (task 17); the first card and the LCP card never animate. */
+export function RoomCard({ room, offer, href, priority = false, index = 0 }: { room: PublicRoomType; offer?: RoomOffer; href: string; priority?: boolean; index?: number }) {
+  const reveal = !priority && index > 0;
   const photo = room.photos[0];
   return (
-    <article className="flex flex-col overflow-hidden rounded-lg border border-border bg-card">
-      <div className="relative aspect-[4/3] bg-muted">
+    <article
+      className={`group flex flex-col overflow-hidden rounded-lg border border-border bg-card${reveal ? " motion-reveal" : ""}`}
+      style={reveal ? ({ "--i": index } as CSSProperties) : undefined}
+    >
+      <div className="relative aspect-[4/3] overflow-hidden bg-muted">
         {photo ? (
-          <SiteImage src={photo.url} alt={photo.alt} priority={priority} sizes="(min-width: 1024px) 340px, (min-width: 640px) 50vw, 100vw" />
+          <SiteImage src={photo.url} alt={photo.alt} priority={priority} sizes="(min-width: 1024px) 340px, (min-width: 640px) 50vw, 100vw" className="motion-zoom" />
         ) : (
           <div className="grid h-full place-items-center text-muted-foreground" aria-hidden="true">
             <BedDouble className="size-10" />

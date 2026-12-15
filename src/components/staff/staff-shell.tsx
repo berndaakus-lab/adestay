@@ -64,7 +64,7 @@ export function StaffShell(props: StaffShellProps) {
             <summary className="flex min-h-11 cursor-pointer list-none items-center rounded-sm border border-sidebar-border px-3 text-sm">
               Menu
             </summary>
-            <nav aria-label="Workspace" className="absolute right-4 left-4 z-20 mt-2 rounded-lg bg-sidebar p-3 shadow-lg">
+            <nav aria-label="Workspace" className="motion-drop absolute right-4 left-4 z-20 mt-2 rounded-lg bg-sidebar p-3 shadow-lg">
               <NavList tenantSlug={tenantSlug} nav={nav} />
             </nav>
           </MobileMenu>

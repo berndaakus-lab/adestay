@@ -65,6 +65,7 @@ function RoomsForPeriod({ site, name, rooms, periods, selected }: Listing & { se
               offer={room.offers.find((o) => o.periodId === selected?.periodId)}
               href={sitePath(site, `/rooms/${room.slug}`)}
               priority={index === 0}
+              index={index}
             />
           ))}
         </div>

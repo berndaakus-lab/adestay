@@ -38,7 +38,7 @@ async function HostelHome({ params }: { params: PageProps<"/site/[mode]/[slug]">
           <h1 className="max-w-3xl text-5xl md:text-7xl">{profile?.tagline ?? name}</h1>
           <div className="mt-6 h-px w-24 bg-[var(--site-accent,var(--brass))]" aria-hidden="true" />
           {profile?.about ? <p className="mt-6 max-w-xl whitespace-pre-line text-lg text-white">{profile.about}</p> : null}
-          <div className="mt-10 flex flex-wrap gap-3">
+          <div className="motion-hero mt-10 flex flex-wrap gap-3">
             <Button asChild variant="secondary" size="lg">
               <Link href={sitePath(site, "/rooms")}>See rooms</Link>
             </Button>
@@ -55,8 +55,8 @@ async function HostelHome({ params }: { params: PageProps<"/site/[mode]/[slug]">
         {featured.length ? (
           <>
             <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {featured.map((room) => (
-                <RoomCard key={room.id} room={room} offer={room.offers[0]} href={sitePath(site, `/rooms/${room.slug}`)} />
+              {featured.map((room, index) => (
+                <RoomCard key={room.id} room={room} offer={room.offers[0]} href={sitePath(site, `/rooms/${room.slug}`)} index={index} />
               ))}
             </div>
             <Button asChild variant="outline" className="mt-8">
