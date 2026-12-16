@@ -13,8 +13,8 @@ select is(
 select is(
   (select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind = 'r'),
-  23,
-  'exactly the 23 expected public tables (Phase 1: 11, Phase 2 inventory: 7, Phase 3 booking: 2, Phase 4: 3)'
+  27,
+  'exactly the 27 expected public tables (Phase 1: 11, Phase 2 inventory: 7, Phase 3 booking: 2, Phase 4: 3, Phase 5a: 4)'
 );
 
 select has_table('public', 'tenants', 'tenants exists');

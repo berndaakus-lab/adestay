@@ -944,7 +944,7 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 Build order: database (migrations + RLS + pgTAP) → server → UI, one task at a time, stopping after each for "Continue to task N". Phases 2, 3 and 4 remain not signed off; their open items above still apply. Acceptance criteria: IMPLEMENTATION_PLAN §Phase 5a. Online payment (gateway, webhooks, reconciliation) stays in Phase 5b.
 
 ### Tasks
-- [ ] 1. Finance tables: `tenant_counters`, `invoices` (generated `balance_minor`), `invoice_items`, `payments` (gateway columns present, unused until 5b), `refunds`; read-only RLS (resident own issued and later, staff `finance.read`), no write grants, audit, pgTAP
+- [x] 1. Finance tables: `tenant_counters`, `invoices` (generated `balance_minor`), `invoice_items`, `payments` (gateway columns present, unused until 5b), `refunds`; read-only RLS (resident own issued and later, staff `finance.read`), no write grants, audit, pgTAP — done locally (2026-12-16); migration `20261216100000` **not yet applied on hosted dev**
 - [ ] 2. Numbering: `app.next_number(tenant, kind)` for `INV-YYYY-NNNNN` and `RCT-YYYY-NNNNN`; 20 concurrent issues unique and gap-free on real Postgres (criterion 5)
 - [ ] 3. Invoice RPCs: create draft, add/remove item (draft only), issue, void (no successful payment, reason required); issued invoices immutable (criterion 1)
 - [ ] 4. Invoice on approval: replace `approve_booking_request` (new migration) so approval issues the booking invoice (P5-A)
@@ -975,7 +975,17 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 ### Migrations to apply (product owner)
 - Phase 3's 8 and Phase 4's 9 pending migrations first.
 - Phase 5a migrations are listed per task as they land.
+- Task 1: `20261216100000_create_finance_tables.sql`.
 
 ### Test results
 | Date | Task | Test | Result |
 |---|---|---|---|
+| 2026-12-16 | 1 | `001_schema_security` + `039_finance_tables` (PGlite) | 2/2 files passed; 039 has 47 assertions: draft totals follow lines; an issued invoice's total, due date and lines cannot change and it cannot be deleted or returned to draft (criterion 1); one live booking invoice per booking; manual payments need evidence, which cannot be removed; receipt numbers and amounts are fixed; overpayment gives a negative balance (P5-B); refunds cannot exceed the paid amount or be approved by the requester; audit; students see only their own issued invoices (swapped ids return nothing), also during suspension (D-16); front desk and other hostels see nothing |
+| 2026-12-16 | 1 | `npm run test:db` | 44/44 passed (4 files) |
+
+### Task 1 notes
+- `tenant_counters` lives in the `private` schema (no API access): only the numbering function of task 2 needs it. Numbers run continuously per hostel; the year in `INV-2026-00001` is the issue year.
+- `invoices.kind` (`booking`, `damage`, `other`) is added to DATABASE_DESIGN's columns so one live booking invoice per booking (P5-A) can be enforced while a damage invoice (P5-H) can still point at the same booking.
+- Drafts have no number; a number and issue time are set together when issued.
+- Triggers enforce what the RPCs will rely on, also for the database owner: issued invoices fixed apart from status, paid, refunded and void fields; lines only on drafts; payments never deleted, their amount, evidence and receipt number never changed, a succeeded payment only becomes reversed; refunds move requested → approved or rejected → processed.
+- Table count in `001` is now 27.
