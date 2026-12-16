@@ -13,7 +13,7 @@
 | 2: Tenant setup & Administration | **All 14 tasks built and tested locally; hosted acceptance pending** (see "Phase 2 acceptance criteria"). Not signed off | Product owner, in chat, 2026-11-14 |
 | 3: Public sites & Booking | **All 18 tasks built and reviewed locally; acceptance criterion 6 (page speed) met on 6 of 7 pages after per-hostel rendering (Home still about 3.1 s); hosted acceptance pending. Not signed off.** Started while Phase 2 hosted acceptance is still open. Decision defaults approved 2026-11-22 (see "Phase 3 decisions") | Product owner, in chat, 2026-11-22 ("Start Phase 3 now") |
 | 4: Student portal & Allocation | **Started 2026-12-03 while Phase 3 hosted sign-off is still open.** Plan and decision defaults approved 2026-12-03 (see "Phase 4 decisions") | Product owner, in chat, 2026-12-03 ("start phase 4") |
-| 5a: Invoices & manual payments | Not started (split approved 2026-10-26) | — |
+| 5a: Invoices & manual payments | **Started 2026-12-16 while Phase 3 and Phase 4 hosted sign-offs are still open.** Plan and decision defaults approved 2026-12-16 (see "Phase 5a decisions") | Product owner, in chat, 2026-12-16 ("Approve, start task 1") |
 | 5b: Gateway integration | Not started (split approved 2026-10-26) | — |
 | 6: Notifications, Reports, Operations | Not started | — |
 | 7: Security review & Launch | Not started | — |
@@ -938,3 +938,44 @@ Build order: database (migrations + RLS + pgTAP) → server → UI, one task at 
 - Restraint (`frontend-design` guidance): there are no fade-ins on every section. Home has only the hero and the rooms list, so the card reveal is the one scroll moment. Staff pages get buttons, dialogs, menu, skeletons and toasts only.
 - Not animated: Next.js client-side navigation (same-document view transitions need React's experimental `ViewTransition`, which is not adopted). Only full page loads cross-fade.
 - Reduced motion: every rule is inside `prefers-reduced-motion: no-preference`, and the existing global rule stays as a safety net.
+
+## Phase 5a: Invoices & manual payments (started 2026-12-16)
+
+Build order: database (migrations + RLS + pgTAP) → server → UI, one task at a time, stopping after each for "Continue to task N". Phases 2, 3 and 4 remain not signed off; their open items above still apply. Acceptance criteria: IMPLEMENTATION_PLAN §Phase 5a. Online payment (gateway, webhooks, reconciliation) stays in Phase 5b.
+
+### Tasks
+- [ ] 1. Finance tables: `tenant_counters`, `invoices` (generated `balance_minor`), `invoice_items`, `payments` (gateway columns present, unused until 5b), `refunds`; read-only RLS (resident own issued and later, staff `finance.read`), no write grants, audit, pgTAP
+- [ ] 2. Numbering: `app.next_number(tenant, kind)` for `INV-YYYY-NNNNN` and `RCT-YYYY-NNNNN`; 20 concurrent issues unique and gap-free on real Postgres (criterion 5)
+- [ ] 3. Invoice RPCs: create draft, add/remove item (draft only), issue, void (no successful payment, reason required); issued invoices immutable (criterion 1)
+- [ ] 4. Invoice on approval: replace `approve_booking_request` (new migration) so approval issues the booking invoice (P5-A)
+- [ ] 5. `tenant-private` bucket, storage RLS, evidence upload pipeline (images re-encoded, PDF allowed, ≤ 5 MB), signed URLs ≤ 5 minutes
+- [ ] 6. `record_manual_payment`: methods, evidence, paid amount and status (partial, full, over; P5-B), receipt number, automatic confirmation at the deposit (criterion 3); real `reservation_paid_percent` replaces the Phase 4 stub (criterion 2, table-driven tests)
+- [ ] 7. Refunds: request, approve by a different user (D-15), reject, mark processed with a reference; sum of non-rejected refunds ≤ payment (criterion 4)
+- [ ] 8. Lifecycle follow-ups: expiry voids an unpaid invoice; cancel after payment flags a refund (P5-F); check-out damage creates a damage invoice (P5-H)
+- [ ] 9. Server actions for tasks 3-8, with permission checks and error mapping
+- [ ] 10. Staff "Payments" screens: invoices list (status, overdue, search), invoice detail (items, payments, refunds, void, record payment, request refund), refunds queue
+- [ ] 11. Booking and desk integration: invoice summary on the reservation page; check-in desk shows only "payment threshold met: yes/no"
+- [ ] 12. Payment instructions in hostel settings (MoMo merchant number and name, bank details, free text; P5-G)
+- [ ] 13. Printable HTML receipts for staff and the student (P5-D)
+- [ ] 14. Student portal finance: invoices, balance, due date, overdue, how to pay, receipts; read-only during suspension (D-16)
+- [ ] 15. E2E, accessibility and IDOR review (Playwright + axe at 360 and 1280 px; swapped-ID tests for invoices, receipts and evidence); acceptance review
+
+### Phase 5a decisions (product owner approved the plan with these defaults, in chat, 2026-12-16)
+- P5-A One invoice per approved booking for the full quoted amount, issued at approval, due when the hold expires. The deposit (`quoted_deposit_minor`) is the confirmation threshold, not a separate invoice. Deposit policy `none`: confirmed at approval as today.
+- P5-B Overpayment allowed after a warning; the invoice becomes `paid`, the extra shows as credit (negative balance) and is flagged for a refund.
+- P5-C Evidence required for every manual payment, cash included (D-15). The recording staff member cannot delete it afterwards.
+- P5-D Receipts are printable HTML (browser "Save as PDF"); no PDF library. One receipt per successful payment.
+- P5-E Staff "confirm with reason" (Phase 3) stays, for hostel admins only; audited.
+- P5-F Refunds are recorded only; money is returned outside the system and the reference noted. When a paid booking is cancelled, staff see the D-7 suggested amount and raise the request themselves.
+- P5-G Students pay the hostel directly (MoMo merchant number, bank, cash) using instructions from settings; staff record it. No student proof upload in 5a.
+- P5-H No automatic late fees in 5a (overdue flag only). A damage amount at check-out creates a separate issued damage invoice.
+- P5-I Currency: GHS only.
+- P5-J Check-in threshold: paid ÷ total of the booking invoice, compared with `min_paid_percent_for_checkin`; the Phase 4 hostel-admin override stays.
+
+### Migrations to apply (product owner)
+- Phase 3's 8 and Phase 4's 9 pending migrations first.
+- Phase 5a migrations are listed per task as they land.
+
+### Test results
+| Date | Task | Test | Result |
+|---|---|---|---|
